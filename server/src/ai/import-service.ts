@@ -70,6 +70,8 @@ export async function startImport(args: StartImportArgs) {
 
     const spans: Span[] = collectSpans(extraction);
     const segments = unmappedSegments(args.content, spans);
+    // Bayt-bayt bir xil bo'lmasa ham, mavjud reja bilan ustma-ust tushish aniqlanadi.
+    const overlaps = await findOverlappingPlans(args.userId, extraction.actions.map((a) => a.stableKey));
     await pool.query(
       `update import_sessions set status='review', extraction=$2, unmapped_segments=$3,
               ai_provider=$4, ai_model=$5, updated_at=now() where id=$1`,
@@ -80,6 +82,7 @@ export async function startImport(args: StartImportArgs) {
     return {
       importId, duplicate: false as const, status: 'review' as const,
       extraction, unmapped: segments, coverage: coverageRatio(args.content.length, spans), provider, model,
+      overlappingPlans: overlaps,
     };
   } catch (e) {
     const message = e instanceof AiUnavailableError ? e.message : (e as Error).message;
@@ -88,6 +91,20 @@ export async function startImport(args: StartImportArgs) {
       [importId, 'failed', message]);
     throw err.invalid(`Import ajratishda xato: ${message}`, { importId });
   }
+}
+
+/** Ajratilgan amal kalitlari allaqachon faol rejada bo'lsa, yangi reja o'rniga bog'lash taklif qilinadi. */
+async function findOverlappingPlans(userId: string, keys: string[]) {
+  if (!keys.length) return [];
+  const r = await pool.query(
+    `select pl.id as plan_id, pl.title, array_agg(a.stable_key) as shared_keys
+       from action_definitions a
+       join plans pl on pl.current_version_id = a.plan_version_id
+      where a.user_id = $1 and a.stable_key = any($2::text[])
+      group by pl.id, pl.title`,
+    [userId, keys],
+  );
+  return r.rows.map((x) => ({ planId: x.plan_id, title: x.title, sharedKeys: x.shared_keys as string[] }));
 }
 
 async function extractWithAi(content: string) {

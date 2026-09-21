@@ -15,11 +15,17 @@ export async function proposalRoutes(app: FastifyInstance) {
     const p = principal(req);
     const q = z.object({ status: z.string().optional(), planId: z.uuid().optional() }).parse(req.query);
     const r = await pool.query(
-      `select id, plan_id, base_version_id, origin, origin_client, title, summary, rationale, assumptions,
-              scope, effective_from, status, unverified_claims, created_at, decided_at, resulting_version_id
-         from change_proposals
-        where user_id=$1 and ($2::text is null or status=$2) and ($3::uuid is null or plan_id=$3)
-        order by created_at desc limit 100`,
+      `select cp.id, cp.plan_id, cp.base_version_id, cp.origin, cp.origin_client, cp.title, cp.summary,
+              cp.rationale, cp.assumptions, cp.scope, cp.effective_from, cp.unverified_claims,
+              cp.created_at, cp.decided_at, cp.resulting_version_id,
+              -- eskirgan holat har o'qishda joriy versiya bilan solishtirib aniqlanadi
+              case when cp.status = 'pending' and pl.current_version_id is distinct from cp.base_version_id
+                   then 'stale' else cp.status end as status
+         from change_proposals cp join plans pl on pl.id = cp.plan_id
+        where cp.user_id=$1 and ($3::uuid is null or cp.plan_id=$3)
+          and ($2::text is null or (case when cp.status='pending' and pl.current_version_id is distinct from cp.base_version_id
+                                         then 'stale' else cp.status end) = $2)
+        order by cp.created_at desc limit 100`,
       [p.userId, q.status ?? null, q.planId ?? null],
     );
     return { proposals: r.rows };

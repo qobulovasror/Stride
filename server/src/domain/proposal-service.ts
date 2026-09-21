@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { tx, type Db } from '../db/pool.js';
+import { pool, tx, type Db } from '../db/pool.js';
 import { createVersion, diffSnapshots, loadSnapshot, regenerateOccurrences } from '../db/plan-repo.js';
 import { applyOps, normalizeEffectiveFrom, planOps, type OpAuthor, type PlanOp, type Warning } from './plan-ops.js';
 import { err } from './errors.js';
@@ -158,18 +158,22 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
       `update change_proposals set status='accepted', decided_at=now(), resulting_version_id=$2 where id=$1 and status='pending'`,
       [prop.id, versionId],
     );
-    // Shu rejaning boshqa kutayotgan takliflari eskiradi.
-    await c.query(
-      `update change_proposals set status='stale' where plan_id=$1 and status='pending' and id <> $2`,
-      [prop.plan_id, prop.id],
-    );
-
     const regen = await regenerateOccurrences(c, {
       userId: ctx.userId, planId: prop.plan_id, versionId, snapshot: { ...after, versionId },
       effectiveFrom,
     });
     await audit(c, ctx.userId, ctx.actor, 'proposal.accept', 'plan_version', versionId, { proposalId: prop.id, regen });
-    return { status: 'accepted' as const, planVersionId: versionId, effectiveFrom, warnings, regen };
+    return { status: 'accepted' as const, planId: prop.plan_id as string, proposalId: prop.id as string, planVersionId: versionId, effectiveFrom, warnings, regen };
+  }).then(async (out) => {
+    // Tranzaksiyadan TASHQARIDA: boshqa kutayotgan takliflarni eskirgan deb belgilash.
+    // Ichkarida qilinsa, bir vaqtda kelgan ikki tasdiq o'zaro deadlock beradi.
+    if (out.status === 'accepted') {
+      await pool.query(
+        `update change_proposals set status='stale' where plan_id=$1 and status='pending' and id <> $2`,
+        [out.planId, out.proposalId],
+      ).catch(() => {});
+    }
+    return out;
   });
 }
 

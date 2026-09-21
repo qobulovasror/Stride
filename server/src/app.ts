@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import formbody from '@fastify/formbody';
 import rateLimit from '@fastify/rate-limit';
 import { config } from './lib/config.js';
 import { installErrorHandler } from './api/util.js';
@@ -23,6 +24,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await app.register(cors, { origin: true });
+  // OAuth rozilik formasi x-www-form-urlencoded yuboradi.
+  await app.register(formbody);
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   installErrorHandler(app);
 
