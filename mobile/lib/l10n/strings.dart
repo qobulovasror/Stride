@@ -86,6 +86,10 @@ class S {
   static const keepAsKnowledge = 'Bilim sifatida saqlash';
   static const linkToAction = 'Amalga bog‘lash';
   static const ignoreSegment = 'Hisobga olmaslik';
+  static const edited = 'Tuzatildi';
+  static const importFixAction = 'Amalni tuzatish';
+  static const importFixHint =
+      'Tuzatish faollashtirishdan oldin qo\u2018llanadi: noto\u2018g\u2018ri qiymat sessiyalarga tushmaydi.';
   static const duplicateImport = 'Bu matn avval import qilingan. Yangi reja yaratilmadi.';
   static const overlapImport = 'Mavjud reja bilan ustma-ust tushadi. Dublikat o‘rniga bog‘lashni tanlang.';
 

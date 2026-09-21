@@ -23,6 +23,9 @@ class _ImportReviewScreenState extends ConsumerState<ImportReviewScreen> {
   bool _busy = false;
   final Set<String> _excluded = {};
   final Map<int, String> _segmentDecisions = {};
+  final Map<int, String> _segmentTargets = {};
+  /// Faollashtirishdan oldin qilingan tuzatishlar: stableKey -> maydonlar.
+  final Map<String, Map<String, dynamic>> _edits = {};
 
   @override
   void initState() {
@@ -39,6 +42,120 @@ class _ImportReviewScreenState extends ConsumerState<ImportReviewScreen> {
     }
   }
 
+
+  static const _dayNames = ['', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
+
+  Map<String, dynamic> _effective(Map<String, dynamic> a) => {
+        ...a,
+        ...(_edits['${a['stableKey']}'] ?? const {}),
+      };
+
+  String _actionSummary(Map<String, dynamic> a) {
+    final e = _effective(a);
+    final rule = Map<String, dynamic>.from(e['scheduleRule'] as Map);
+    final when = switch (rule['kind']) {
+      'weekly' => (rule['days'] as List).map((d) => _dayNames[d as int]).join(', '),
+      'daily' => 'Har kuni',
+      _ => '${rule['kind']}',
+    };
+    return [
+      S.domainLabel('${e['domain']}'),
+      when,
+      if (rule['time'] != null) '${rule['time']}',
+      if (e['durationMin'] != null) '${e['durationMin']} daq',
+    ].join(' · ');
+  }
+
+  /// Faollashtirishdan OLDIN tuzatish. Server maydonlarni domen sxemasi bilan
+  /// tekshiradi, shuning uchun noto'g'ri qiymat faol sessiyaga tushmaydi.
+  Future<void> _editAction(Map<String, dynamic> a) async {
+    final key = '${a['stableKey']}';
+    final e = _effective(a);
+    final rule = Map<String, dynamic>.from(e['scheduleRule'] as Map);
+    final title = TextEditingController(text: '${e['title']}');
+    final duration = TextEditingController(text: e['durationMin'] == null ? '' : '${e['durationMin']}');
+    final time = TextEditingController(text: '${rule['time'] ?? ''}');
+    var kind = '${rule['kind']}' == 'weekly' ? 'weekly' : 'daily';
+    final days = <int>{...((rule['days'] as List?) ?? const [1, 3, 5]).map((d) => d as int)};
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            Space.screen, Space.lg, Space.screen, MediaQuery.viewInsetsOf(ctx).bottom + Space.xl,
+          ),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(S.importFixAction, style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: Space.xs),
+              Text(S.importFixHint, style: Theme.of(ctx).textTheme.bodyMedium),
+              const SizedBox(height: Space.lg),
+              TextField(controller: title, decoration: const InputDecoration(labelText: 'Nomi')),
+              const SizedBox(height: Space.md),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: duration,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Davomiylik (daq)'),
+                  ),
+                ),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: TextField(controller: time, decoration: const InputDecoration(labelText: 'Vaqt (HH:MM)')),
+                ),
+              ]),
+              const SizedBox(height: Space.md),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'daily', label: Text('Har kuni')),
+                  ButtonSegment(value: 'weekly', label: Text('Hafta kunlari')),
+                ],
+                selected: {kind},
+                onSelectionChanged: (v) => setLocal(() => kind = v.first),
+              ),
+              if (kind == 'weekly') ...[
+                const SizedBox(height: Space.md),
+                Wrap(spacing: Space.sm, children: [
+                  for (var d = 1; d <= 7; d++)
+                    FilterChip(
+                      label: Text(_dayNames[d]),
+                      selected: days.contains(d),
+                      onSelected: (sel) => setLocal(() => sel ? days.add(d) : days.remove(d)),
+                    ),
+                ]),
+              ],
+              const SizedBox(height: Space.lg),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text(S.save)),
+              const SizedBox(height: Space.sm),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.cancel)),
+            ]),
+          ),
+        ),
+      ),
+    );
+    title.dispose();
+    duration.dispose();
+    time.dispose();
+    if (saved != true) return;
+
+    final t = time.text.trim();
+    setState(() {
+      _edits[key] = {
+        'title': title.text.trim(),
+        if (int.tryParse(duration.text.trim()) != null) 'durationMin': int.parse(duration.text.trim()),
+        'scheduleRule': {
+          'kind': kind,
+          if (kind == 'weekly') 'days': (days.toList()..sort()),
+          if (t.isNotEmpty) 'time': t,
+        },
+      };
+    });
+  }
+
   Future<void> _activate() async {
     setState(() => _busy = true);
     try {
@@ -47,8 +164,17 @@ class _ImportReviewScreenState extends ConsumerState<ImportReviewScreen> {
       final include = actions.map((a) => '${a['stableKey']}').where((k) => !_excluded.contains(k)).toList();
       await ref.read(repositoryProvider).activateImport(widget.importId, {
         'includeActionKeys': include,
+        'editedActions': _edits.entries
+            .where((e) => e.value.isNotEmpty && !_excluded.contains(e.key))
+            .map((e) => {'stableKey': e.key, 'fields': e.value})
+            .toList(),
         'segmentDecisions': _segmentDecisions.entries
-            .map((e) => {'index': e.key, 'decision': e.value})
+            .map((e) => {
+                  'index': e.key,
+                  'decision': e.value,
+                  if (e.value == 'link_to_action' && _segmentTargets[e.key] != null)
+                    'actionKey': _segmentTargets[e.key],
+                })
             .toList(),
       });
       if (!mounted) return;
@@ -142,11 +268,28 @@ class _ImportReviewScreenState extends ConsumerState<ImportReviewScreen> {
               ),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${a['title']}', style: t.bodyLarge),
+                  Text('${_edits[a['stableKey']]?['title'] ?? a['title']}', style: t.bodyLarge),
                   const SizedBox(height: 2),
-                  Text(S.domainLabel('${a['domain']}'), style: t.bodyMedium),
+                  Text(_actionSummary(a), style: t.bodyMedium),
                   const SizedBox(height: Space.xs),
-                  ProvenanceBadge(kind: '${a['confidence']}'),
+                  Row(children: [
+                    ProvenanceBadge(kind: '${a['confidence']}'),
+                    const Spacer(),
+                    if (_edits[a['stableKey']]?.isNotEmpty == true)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Space.sm),
+                        child: Text(S.edited, style: TextStyle(fontSize: 12, color: context.c.accent)),
+                      ),
+                    TextButton.icon(
+                      onPressed: () => _editAction(a),
+                      icon: const Icon(Icons.tune, size: 16),
+                      label: const Text(S.edit),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+                        minimumSize: const Size(Space.minTarget, Space.minTarget),
+                      ),
+                    ),
+                  ]),
                   if (a['sourceSpan'] != null && rawText.isNotEmpty) ...[
                     const SizedBox(height: Space.sm),
                     _SourceExcerpt(text: rawText, span: Map<String, dynamic>.from(a['sourceSpan'] as Map)),
@@ -203,12 +346,32 @@ class _ImportReviewScreenState extends ConsumerState<ImportReviewScreen> {
                       onSelected: (s) => setState(() {
                         if (s) {
                           _segmentDecisions[i] = opt.$1;
+                          if (opt.$1 != 'link_to_action') _segmentTargets.remove(i);
                         } else {
                           _segmentDecisions.remove(i);
+                          _segmentTargets.remove(i);
                         }
                       }),
                     ),
                 ]),
+                // Bog'lash uchun aniq amal tanlanadi — aks holda server rad etadi.
+                if (_segmentDecisions[i] == 'link_to_action') ...[
+                  const SizedBox(height: Space.sm),
+                  DropdownButtonFormField<String>(
+                    initialValue: _segmentTargets[i],
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: S.linkToAction, isDense: true),
+                    items: [
+                      for (final act in actions)
+                        DropdownMenuItem(
+                          value: '${act['stableKey']}',
+                          child: Text('${_edits[act['stableKey']]?['title'] ?? act['title']}',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _segmentTargets[i] = v ?? ''),
+                  ),
+                ],
               ]),
             ),
             const SizedBox(height: Space.sm),

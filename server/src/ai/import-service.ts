@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pool, tx, type Db } from '../db/pool.js';
 import { aiProvider } from './index.js';
+import { recordAiTokens, reserveAiRequest } from './quota.js';
 import { AiUnavailableError } from './provider.js';
 import { IMPORT_SYSTEM, wrapUntrusted } from './prompts.js';
 import { planExtraction, planExtractionJsonSchema, type PlanExtraction } from './schemas.js';
 import { unmappedSegments, coverageRatio, type Span } from '../domain/segments.js';
 import { createVersion, regenerateOccurrences } from '../db/plan-repo.js';
-import { actionDefinitionInput, isoDate, phaseInput } from '../domain/types.js';
+import { actionDefinitionInput, actionPatchFields, isoDate, phaseInput } from '../domain/types.js';
 import { err } from '../domain/errors.js';
 import { todayIn } from '../domain/dates.js';
 import { audit } from '../domain/proposal-service.js';
@@ -45,9 +46,29 @@ export async function startImport(args: StartImportArgs) {
       `select id, status, plan_id from import_sessions where raw_document_id = $1 order by created_at desc limit 1`,
       [existingDoc.rows[0].id],
     );
-    if (prior.rows[0]) {
+    const last = prior.rows[0];
+    if (last && last.status !== 'failed') {
       // Takroriy import dublikat yaratmaydi — mavjud sessiyaga qaytariladi.
-      return { importId: prior.rows[0].id as string, duplicate: true as const, status: prior.rows[0].status as string, planId: prior.rows[0].plan_id as string | null };
+      return {
+        importId: last.id as string, duplicate: true as const,
+        status: last.status as string, planId: last.plan_id as string | null,
+      };
+    }
+    if (last) {
+      // Oldingi urinish yiqilgan: AYNI hujjat uchun qayta ishlaymiz.
+      // Holat almashuvi shartli — parallel qayta urinish ikki marta ishlamaydi.
+      const claimed = await pool.query(
+        `update import_sessions set status='extracting', error=null, updated_at=now()
+          where id=$1 and status='failed' returning id`,
+        [last.id],
+      );
+      if (!claimed.rows[0]) {
+        return {
+          importId: last.id as string, duplicate: true as const,
+          status: 'extracting', planId: null,
+        };
+      }
+      return processImport(args, existingDoc.rows[0].id as string, last.id as string);
     }
   }
 
@@ -61,12 +82,15 @@ export async function startImport(args: StartImportArgs) {
     `insert into import_sessions (user_id, raw_document_id, status) values ($1,$2,'extracting') returning id`,
     [args.userId, docId],
   );
-  const importId = session.rows[0].id as string;
+  return processImport(args, docId, session.rows[0].id as string);
+}
 
+/** Ajratish bosqichi. Qayta urinishda ham xuddi shu yo'l ishlatiladi. */
+async function processImport(args: StartImportArgs, docId: string, importId: string) {
   try {
     const { extraction, provider, model } = args.mime === 'application/json'
       ? { ...fromJson(args.content), provider: 'deterministic', model: 'json-v1' }
-      : await extractWithAi(args.content);
+      : await extractWithAi(args.content, args.userId);
 
     const spans: Span[] = collectSpans(extraction);
     const segments = unmappedSegments(args.content, spans);
@@ -107,14 +131,23 @@ async function findOverlappingPlans(userId: string, keys: string[]) {
   return r.rows.map((x) => ({ planId: x.plan_id, title: x.title, sharedKeys: x.shared_keys as string[] }));
 }
 
-async function extractWithAi(content: string) {
+async function extractWithAi(content: string, userId: string) {
   const p = aiProvider();
-  const res = await p.complete({
-    system: IMPORT_SYSTEM,
-    messages: [{ role: 'user', content: wrapUntrusted(content) }],
-    jsonSchema: planExtractionJsonSchema as never,
-    maxTokens: 8192,
-  });
+  // Import ham kunlik AI chegarasiga kiradi va kvota chaqiruvdan oldin band qilinadi.
+  const reservation = await reserveAiRequest(userId, 'import');
+  let res;
+  try {
+    res = await p.complete({
+      system: IMPORT_SYSTEM,
+      messages: [{ role: 'user', content: wrapUntrusted(content) }],
+      jsonSchema: planExtractionJsonSchema as never,
+      maxTokens: 8192,
+    });
+  } catch (e) {
+    await reservation.release();
+    throw e;
+  }
+  await recordAiTokens(pool, userId, 'import', res.usage);
   const parsed = planExtraction.safeParse(res.json);
   if (!parsed.success) {
     throw new AiUnavailableError(`Javob sxemaga mos kelmadi: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
@@ -177,6 +210,15 @@ export const activateDecisions = z.object({
   startOn: isoDate.optional(),
   /** Faollashtiriladigan amallar; bo'sh bo'lsa hammasi. */
   includeActionKeys: z.array(z.string()).optional(),
+  /**
+   * Faollashtirishdan OLDIN tuzatish. AI noto'g'ri vaqt yoki miqdor ajratsa,
+   * foydalanuvchi uni shu yerda to'g'rilaydi — noto'g'ri qiymat hech bir
+   * faol sessiyaga tushmaydi. Maydonlar domen sxemasi bilan tekshiriladi.
+   */
+  editedActions: z.array(z.object({
+    stableKey: z.string().min(1),
+    fields: actionPatchFields,
+  })).default([]),
   /** Ajratilmagan parcha uchun qaror: bilim sifatida saqlash, amalga bog'lash yoki hisobga olmaslik. */
   segmentDecisions: z.array(z.object({
     index: z.number().int().min(0),
@@ -256,6 +298,12 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
       throw err.invalid('Amal mavjud bo\u2018lmagan bosqichga bog\u2018langan', { orphan });
     }
 
+    const edits = new Map(decisions.editedActions.map((e) => [e.stableKey, e.fields]));
+    const unknownEdits = [...edits.keys()].filter((k) => !extraction.actions.some((a) => a.stableKey === k));
+    if (unknownEdits.length) {
+      throw err.invalid('Tuzatish noma\u2019lum amal kalitiga tegishli', { unknown: unknownEdits });
+    }
+
     const actions = extraction.actions
       .filter((a) => !include || include.includes(a.stableKey))
       .map((a) => actionDefinitionInput.parse({
@@ -268,6 +316,8 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
         durationMin: a.durationMin ?? undefined, equipment: a.equipment ?? undefined,
         preparation: a.preparation ?? undefined, minimalVariant: a.minimalVariant ?? undefined,
         trackedMetrics: defaultMetrics(a.domain), scheduleRule: a.scheduleRule,
+        // Foydalanuvchi tuzatishi oxirida qo'llanadi.
+        ...(edits.get(a.stableKey) ?? {}),
       }));
     const phases = extraction.phases.map((p) => phaseInput.parse({
       stableKey: p.stableKey, title: p.title, horizon: p.horizon,
@@ -308,6 +358,9 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
         `insert into knowledge_cards (user_id, title, body, origin_id) values ($1,$2,$3,$4) returning id`,
         [ctx.userId, seg.text.slice(0, 60), seg.text, segOrigin.rows[0].id],
       );
+      if (d.decision === 'link_to_action' && !actions.some((x) => x.stableKey === d.actionKey)) {
+        throw err.invalid('Parchani bog\u2018lash uchun mavjud amal tanlanishi kerak', { index: d.index, actionKey: d.actionKey });
+      }
       await c.query(
         'insert into knowledge_links (user_id, knowledge_card_id, plan_id, action_stable_key) values ($1,$2,$3,$4)',
         [ctx.userId, card.rows[0].id, planId, d.decision === 'link_to_action' ? d.actionKey ?? null : null],

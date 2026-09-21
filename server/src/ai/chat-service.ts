@@ -10,6 +10,7 @@ import { summarize, weeklySeries } from '../domain/stats.js';
 import { loadOccurrenceRecords } from '../db/stats-repo.js';
 import { addDays, weekStart, todayIn, type IsoDate } from '../domain/dates.js';
 import { config } from '../lib/config.js';
+import { recordAiTokens, reserveAiRequest } from './quota.js';
 import { err } from '../domain/errors.js';
 
 async function checkAndCountUsage(db: Db, userId: string, kind: string, usage: { inputTokens: number; outputTokens: number }) {
@@ -48,14 +49,18 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
     { role: 'user' as const, content: `${renderContext(aiCtx)}\n\n<savol>\n${message}\n</savol>` },
   ];
 
+  // Kvota tashqi chaqiruvdan OLDIN band qilinadi.
+  const reservation = await reserveAiRequest(ctx.userId, 'chat');
   let res;
   try {
     res = await provider.complete({ system: CHAT_SYSTEM, messages, jsonSchema: chatJsonSchema as never, maxTokens: config.ai.maxOutputTokens });
   } catch (e) {
-    // Xato bo'lsa foydalanuvchi matni saqlanib qoladi, qo'lda davom etish mumkin.
+    // Provayderga chiqib bo'lmadi — kvota qaytariladi.
+    // Foydalanuvchi matni saqlanib qoladi, qo'lda davom etish mumkin.
+    await reservation.release();
     throw new AiUnavailableError((e as Error).message);
   }
-  await checkAndCountUsage(pool, ctx.userId, 'chat', res.usage);
+  await recordAiTokens(pool, ctx.userId, 'chat', res.usage);
 
   const parsed = chatProposalOut.safeParse(res.json ?? { reply: res.text ?? '' });
   if (!parsed.success) {
@@ -111,8 +116,10 @@ export async function weeklyReview(ctx: { userId: string; timezone: string }, pl
 
   let narrative: string | null = null;
   let provider: string | null = null, model: string | null = null;
+  let reservation: Awaited<ReturnType<typeof reserveAiRequest>> | null = null;
   try {
     const p = aiProvider();
+    reservation = await reserveAiRequest(ctx.userId, 'review');
     const res = await p.complete({
       system: REVIEW_SYSTEM,
       messages: [{
@@ -122,14 +129,16 @@ export async function weeklyReview(ctx: { userId: string; timezone: string }, pl
       jsonSchema: weeklyReviewJsonSchema as never,
       maxTokens: 1024,
     });
-    await checkAndCountUsage(pool, ctx.userId, 'review', res.usage);
+    await recordAiTokens(pool, ctx.userId, 'review', res.usage);
     const parsed = weeklyReviewOut.safeParse(res.json ?? { narrative: res.text });
     if (parsed.success) {
       narrative = parsed.data.observation ? `${parsed.data.narrative}\n\n${parsed.data.observation}` : parsed.data.narrative;
       provider = res.provider; model = res.model;
     }
   } catch {
-    narrative = null; // AI ishlamasa ham statistika ko'rsatiladi.
+    // AI ishlamasa (yoki kvota tugagan bo'lsa) ham statistika ko'rsatiladi.
+    await reservation?.release();
+    narrative = null;
   }
 
   const saved = await pool.query(
