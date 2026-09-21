@@ -88,7 +88,7 @@ OK — MCP protokoli, OAuth va vositalar ishladi.
 ```bash
 cd server && npm run typecheck && npm test
 # tsc --noEmit: xatosiz
-# vitest: 70 passed (5 unit fayl, 4 integratsiya fayl)
+# vitest: 74 passed (5 unit fayl, 4 integratsiya fayl)
 
 cd ../mobile && flutter analyze && flutter test
 # analyze: No issues found
@@ -106,6 +106,7 @@ Eng muhim testlar qayerda:
 | MCP protokol + OAuth + scope + bekor qilish | `server/test/integration/mcp.test.ts` |
 | AI xatosi, sxema buzilishi, statistikani AI o'zgartira olmasligi | `server/test/integration/ai.test.ts` |
 | Import ichidagi buyruq ruxsatga tegmasligi | `server/test/integration/import.test.ts` |
+| Ulashish doiralari (profil / sog'liq / ma'naviy) | `server/test/integration/ai.test.ts` |
 | Restartdan keyin sessiya | `mobile/test/local_db_test.dart` |
 | Kontrast (3 palitra × 2 mavzu) | `mobile/test/contrast_test.dart` |
 | Katta shrift, tor/keng ekran, offline banner | `mobile/test/today_widget_test.dart` |

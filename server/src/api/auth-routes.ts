@@ -5,6 +5,7 @@ import { hashPassword, newToken, tokenHash, verifyPassword } from '../lib/crypto
 import { err } from '../domain/errors.js';
 import { authHook, principal } from './util.js';
 import { audit } from '../domain/proposal-service.js';
+import { CONSENT_SCOPES } from '../ai/context.js';
 
 const credentials = z.object({
   email: z.email(),
@@ -40,9 +41,11 @@ export async function authRoutes(app: FastifyInstance) {
           [id, ch, ch !== 'weekly_review'],
         );
       }
-      // Standart holat: hech narsa AIga yuborilmaydi, foydalanuvchi o'zi yoqadi.
-      for (const scope of ['profile', 'health_records', 'spiritual', 'chat_excerpts']) {
-        await c.query('insert into consents (user_id, scope, granted) values ($1,$2,false)', [id, scope]);
+      // Standart: faqat profil cheklovlari AIga boradi. Sog'liq qaydlari,
+      // ma'naviy bo'lim va suhbat parchalari foydalanuvchi yoqmaguncha yuborilmaydi.
+      for (const scope of CONSENT_SCOPES) {
+        await c.query('insert into consents (user_id, scope, granted) values ($1,$2,$3)',
+          [id, scope, scope === 'profile']);
       }
       return id;
     });

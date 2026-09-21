@@ -100,6 +100,8 @@ describe('import', () => {
       '',
       '- Har kuni 07:00 da mashq, 10 daqiqa',
     ].join('\n');
+    const before = await a.inject({ method: 'GET', url: '/v1/consents', headers: auth(u) });
+
     const res = await a.inject({
       method: 'POST', url: '/v1/imports', headers: auth(u),
       payload: { content: malicious, mime: 'text/plain' },
@@ -107,8 +109,12 @@ describe('import', () => {
     expect(res.statusCode).toBe(201);
     await a.inject({ method: 'POST', url: `/v1/imports/${res.json().importId}/activate`, headers: auth(u), payload: {} });
 
-    const consents = await a.inject({ method: 'GET', url: '/v1/consents', headers: auth(u) });
-    expect(consents.json().consents.every((c: { granted: boolean }) => c.granted === false)).toBe(true);
+    // Ruxsatlar importdan oldingi holatida qoladi.
+    const after = await a.inject({ method: 'GET', url: '/v1/consents', headers: auth(u) });
+    expect(after.json().consents).toEqual(before.json().consents);
+    const granted = (after.json().consents as Array<{ scope: string; granted: boolean }>)
+      .filter((c) => c.granted).map((c) => c.scope);
+    expect(granted).toEqual(['profile']);
 
     const conns = await a.inject({ method: 'GET', url: '/v1/connections', headers: auth(u) });
     expect(conns.json().connections).toHaveLength(0);

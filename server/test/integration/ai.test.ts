@@ -215,3 +215,63 @@ describe('namoz jadvali va vaqt mintaqasi', () => {
     expect(Math.abs(Date.parse(t1) - Date.parse(t2))).toBeLessThanOrEqual(86400000);
   });
 });
+
+describe('ma’lumot ulashish ruxsatlari', () => {
+  it('standart holatda faqat profil ruxsati yoqilgan', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const r = await a.inject({ method: 'GET', url: '/v1/consents', headers: auth(u) });
+    const map = Object.fromEntries((r.json().consents as Array<{ scope: string; granted: boolean }>)
+      .map((c) => [c.scope, c.granted]));
+    expect(map).toEqual({ profile: true, health_records: false, spiritual: false, chat_excerpts: false });
+  });
+
+  it('ma’naviy bo‘lim ruxsatsiz AI kontekstiga kirmaydi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    await importSampleJson(u); // namunada `bomdod-namozi` (spiritual) bor
+
+    let sent = '';
+    setAiProvider(fakeProvider((req) => { sent = req.messages.at(-1)!.content; return { json: { reply: 'ok' } }; }));
+    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
+    expect(sent).not.toContain('bomdod-namozi');
+    expect(sent).toContain('yashirilgan');
+
+    // Foydalanuvchi ruxsat bergandan keyin ko'rinadi.
+    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'spiritual', granted: true } });
+    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
+    expect(sent).toContain('bomdod-namozi');
+  });
+
+  it('profil ruxsati o‘chirilsa faktlar yuborilmaydi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    await importSampleJson(u);
+    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'profile', granted: false } });
+
+    let sent = '';
+    setAiProvider(fakeProvider((req) => { sent = req.messages.at(-1)!.content; return { json: { reply: 'ok' } }; }));
+    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
+    expect(sent).not.toContain('Gantel juftligi');
+    expect(sent).toContain('profil faktlari');
+  });
+
+  it('sog‘liq toifasidagi fakt alohida ruxsat talab qiladi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    await importSampleJson(u);
+    await a.inject({
+      method: 'POST', url: '/v1/ai/context/facts', headers: auth(u),
+      payload: { category: 'health', label: 'Tizza', value: 'Chap tizzada og‘riq bor' },
+    });
+
+    let sent = '';
+    setAiProvider(fakeProvider((req) => { sent = req.messages.at(-1)!.content; return { json: { reply: 'ok' } }; }));
+    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
+    expect(sent).not.toContain('Chap tizzada');
+
+    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'health_records', granted: true } });
+    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
+    expect(sent).toContain('Chap tizzada');
+  });
+});

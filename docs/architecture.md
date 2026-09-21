@@ -180,6 +180,11 @@ Bu yakuniy majburiyat emas — interfeys ortida OpenAI yoki boshqasi qo'shiladi.
 4. **Tekshirilmagan da'volar** `unverified_claims` da saqlanadi va ko'rib chiqish oynasida ajratib ko'rsatiladi.
 5. **Qulflangan amal** (`locked_by_user`) va ma'naviy amal yuklamasi — AI uchun yopiq.
 6. **Kunlik so'rov chegarasi** (`AI_DAILY_REQUEST_LIMIT`) va `ai_usage` hisobi.
+7. **Ulashish doiralari amalda qo'llanadi.** `buildAiContext` `consents` jadvalini o'qiydi:
+   `profile` o'chiq bo'lsa profil faktlari umuman yuborilmaydi; `health_records` o'chiq bo'lsa
+   `health` toifasidagi faktlar chiqariladi; `spiritual` o'chiq bo'lsa ma'naviy amallar reja
+   snapshot'idan va statistikadan olib tashlanadi. Standart holat: faqat `profile` yoqiq.
+   AI promptda `<yashirilgan>` bloki orqali biror qism berilmaganini biladi, lekin mazmunini ko'rmaydi.
 
 ### Import quvuri
 

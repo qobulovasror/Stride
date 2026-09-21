@@ -3,7 +3,7 @@
 Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga bog'liq** · **bajarilmagan**
 
 > Fayl borligi o'zi bajarilganlik dalili emas. Har qator uchun test yoki amaliy tekshiruv ko'rsatilgan.
-> Testlar: `server/` da 70 ta (`npm test`), `mobile/` da 31 ta (`flutter test`).
+> Testlar: `server/` da 74 ta (`npm test`), `mobile/` da 31 ta (`flutter test`).
 
 ## A. Majburiy funksional xususiyatlar (qurish topshirig'i)
 
@@ -51,7 +51,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F9.2b | Bir yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi | `dedupeByOccurrence` `summarize`/`weeklySeries` ichida | `stats.test.ts` "takrorlangan occurrenceKey bir marta hisoblanadi" | bajarilgan |
 | F9.4 | Bo'sh tarix uchun soxta grafik yo'q | `hasData=false` → `EmptyState` | `stats.test.ts` "bo'sh tarixda grafik nuqtalari yo'q" | bajarilgan |
 | F10.1 | AI kontekstini ko'rish/tuzatish | `GET/POST/PATCH /v1/ai/context/facts`; `AiContextScreen` | `ai.test.ts` "AI kontekstiga faqat ruxsat berilgan faktlar kiradi" | bajarilgan |
-| F10.2 | Ulashish ruxsatlari | `consents` + `share_with_ai` | `ai.test.ts`, `import.test.ts` (consent o'zgarmaydi) | bajarilgan |
+| F10.2 | Ulashish ruxsatlari AI kontekstida amalda qo'llanadi | `ai/context.ts` — `profile` / `health_records` / `spiritual` doiralari; standart: faqat `profile` yoqiq | `ai.test.ts` "ma'naviy bo'lim ruxsatsiz…", "profil ruxsati o'chirilsa…", "sog'liq toifasidagi fakt…" (4 test) | bajarilgan |
 | F10.3 | Manba/kelib chiqish | `origins`, `sources`, `evidence_claims`, `GET /v1/origins/:id` | `mcp.test.ts` `get_action_sources` | bajarilgan |
 | F10.4 | Eksport, o'chirish | `GET /v1/me/export`, `DELETE /v1/me` | Server yo'llari mavjud; UI `SettingsScreen`. Avtomatik test yo'q | qisman |
 | F10.5 | Backup/restore oqimi | Eksport JSON + JSON import (`strideImportVersion`) | To'liq restore (qaydlar bilan) amalga oshirilmagan | qisman |
