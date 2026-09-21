@@ -4,6 +4,7 @@ import { AiUnavailableError } from './provider.js';
 import { CHAT_SYSTEM, REVIEW_SYSTEM } from './prompts.js';
 import { chatJsonSchema, chatProposalOut, weeklyReviewJsonSchema, weeklyReviewOut } from './schemas.js';
 import { buildAiContext, renderContext } from './context.js';
+import { historyScopes, messageScopes } from './consent.js';
 import { planOps } from '../domain/plan-ops.js';
 import { createProposal, dailyCapacity } from '../domain/proposal-service.js';
 import { summarize, weeklySeries } from '../domain/stats.js';
@@ -34,14 +35,16 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
   const aiCtx = await buildAiContext(pool, ctx.userId, ctx.timezone, planId ? { planId } : {});
   // Ruxsat bekor qilingan bo'lsa, o'sha doiraga tayangan eski xabarlar qaytarilmaydi.
   const history = await pool.query(
+    // `cardinality(...) > 0` — migratsiya qo'llanmagan bazalarda ham eski
+    // (bo'sh scope li) xabarlar kontekstga tushmasligi uchun ikkinchi himoya.
     `select role, content from chat_messages
-      where user_id=$1 and context_scopes <@ $2::text[]
+      where user_id=$1 and cardinality(context_scopes) > 0 and context_scopes <@ $2::text[]
       order by created_at desc limit 8`,
-    [ctx.userId, aiCtx.granted],
+    [ctx.userId, historyScopes(aiCtx.consents)],
   );
   await pool.query(
     'insert into chat_messages (user_id, role, content, context_scopes) values ($1,$2,$3,$4)',
-    [ctx.userId, 'user', message, aiCtx.granted],
+    [ctx.userId, 'user', message, messageScopes(aiCtx.consents)],
   );
 
   const messages = [
@@ -76,7 +79,7 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
       await pool.query(
         'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
         [ctx.userId, 'assistant', out.reply,
-         JSON.stringify({ proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) }), aiCtx.granted],
+         JSON.stringify({ proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) }), messageScopes(aiCtx.consents)],
       );
       return { reply: out.reply, proposal: null, proposalError: 'AI taklifi tekshiruvdan o‘tmadi va qo‘llanmadi.', provider: res.provider, model: res.model };
     }
@@ -95,10 +98,14 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
   await pool.query(
     'insert into chat_messages (user_id, role, content, proposal_id, meta, context_scopes) values ($1,$2,$3,$4,$5,$6)',
     [ctx.userId, 'assistant', out.reply, proposal?.id ?? null,
-     JSON.stringify({ provider: res.provider, model: res.model }), aiCtx.granted],
+     JSON.stringify({ provider: res.provider, model: res.model }), messageScopes(aiCtx.consents)],
   );
 
-  return { reply: out.reply, proposal, provider: res.provider, model: res.model };
+  return {
+    reply: out.reply, proposal, provider: res.provider, model: res.model,
+    // Ruxsat berilmagani uchun nimalar yuborilmagani foydalanuvchiga ochiq ko'rsatiladi.
+    withheldFromAi: aiCtx.withheld,
+  };
 }
 
 export async function weeklyReview(ctx: { userId: string; timezone: string }, planId: string, periodFrom?: IsoDate) {

@@ -442,3 +442,77 @@ keyin) to'liq bajarildi; yuqoridagi qurilma natijalari o'sha yurishdan.
 - **«stats.ts testlari o'tishi ma'lumot to'g'riligini kafolatlamaydi»** — to'g'ri edi:
   R3–R6 aynan noto'g'ri sessiya hosil qilardi. Endi ularning har biri uchun sessiya
   generatsiyasi darajasida test bor.
+
+---
+---
+
+# Ikkinchi review (`stride-code-review-round2.md`, HEAD `99cc438`)
+
+7 ta topilma (S1–S7). Tartib reviewda ko'rsatilganidek: **S1/S2/S3 → S4/S5 → S6 → S7.**
+
+## S1 · P1 — Sog'liq ruxsati sukut bo'yicha yoqilgan edi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/consent-boundary.test.ts` — talabga mos
+`DEFAULT_CONSENTS.health_records === false` testi yiqildi, yangi hisob ham `true` bilan
+yaratilardi, `loadConsents` da yo'q qiymat ham `true` ga aylanardi.
+
+**Ildiz sabab — men qilgan xato.** R2 ni tuzatishda ruxsat *qo'llanishini* to'g'riladim, lekin
+standart qiymatni `true` ga o'zgartirdim va mavjud testni shunga moslashtirdim. Bu talabni
+bajarish emas, talabdan chekinish edi. Review haq.
+
+**Qaror.** Standart qiymat `health_records: false` ga qaytarildi (mahsulot rejasi §10).
+Testlar ham **to'g'ri talabga** qaytarildi — `ai.test.ts` dagi kutilma va `import.test.ts`
+dagi `granted` ro'yxati endi `['profile']`.
+
+Ruxsatsiz AI imkoniyati cheklanishi **yashirilmaydi, tushuntiriladi**:
+- `POST /v1/ai/chat` va `GET /v1/ai/context` javoblarida `withheldFromAi` qaytadi;
+- AI ekranida "AI bu qismlarni ko'rmayapti: …" kartasi chiqadi va bosilganda
+  ulashish sozlamalariga olib boradi;
+- "AI men haqimda nimalarni biladi?" ekranida endi doiralarni to'g'ridan-to'g'ri
+  yoqish mumkin, har biri uchun nima ochilishi yozilgan.
+
+**O'zgargan fayllar:** `server/src/ai/consent.ts`, `chat-service.ts`,
+`mobile/lib/ui/ai/ai_screen.dart`, `ai_context_screen.dart`, `l10n/strings.dart`,
+`server/test/integration/ai.test.ts`, `import.test.ts`.
+
+**Test:** `consent-boundary.test.ts` S1 bo'limi 3/3.
+
+## S2 · P1 — Migratsiyadan oldingi chat tarixi qaytardi · **tuzatildi**
+
+**Tasdiqlash.** `'{}' <@ <har qanday>` SQL da doim rost. `002` mavjud barcha xabarlarga
+bo'sh massiv bergan edi, shuning uchun yangilanishgacha yozilgan xabarlar barcha ruxsatlar
+o'chiq bo'lsa ham kontekstga kirardi. Regression test yiqildi.
+
+**Qaror — ikki qatlam:**
+1. **Forward migratsiya `004`**: mavjud bo'sh qatorlar `array['legacy_unknown']` bilan
+   belgilanadi. Bu doira hech qachon berilmaydi, shuning uchun ular odatda chiqmaydi;
+   **barcha mazmun doiralari** (`profile`, `health_records`, `spiritual`) yoqilgan holatdagina
+   kiritiladi — u holda yashiriladigan narsaning o'zi yo'q.
+2. **Runtime himoyasi**: yangi kod hech qachon bo'sh massiv yozmaydi — ruxsat bo'lmasa
+   `['none']` yoziladi. O'qishda `cardinality(context_scopes) > 0` sharti bor, shuning uchun
+   **migratsiya qo'llanmagan bazada ham** eski qatorlar kontekstga tushmaydi.
+
+**Test:** 3 ta — migratsiyasiz baza, migratsiyadan keyin ruxsatsiz, migratsiyadan keyin
+to'liq ruxsat bilan. `004` ning aynan SQL fayli test ichida qo'llanadi (upgrade yo'li).
+
+**Qolgan cheklov.** Eski xabarlarning haqiqiy doiralari tiklab bo'lmaydi — ular faqat
+to'liq ruxsatda ishlatiladi. Ma'lumot o'chirilmadi.
+
+## S3 · P1 — Yashirilgan sohaning bosqich nomlari va rad etish qoidalari chiqardi · **tuzatildi**
+
+**Tasdiqlash.** Faqat `actions` filtrlangan edi. `MAXFIY-NAMOZ-BOSQICHI` nomli bosqich va
+`update_action:maxfiy-namoz` rad etish kaliti spiritual ruxsati o'chiq bo'lsa ham promptda
+qolardi. 2 ta regression test yiqildi.
+
+**Qaror.**
+- **Bosqichlar:** bosqichdagi barcha amallar yashirilgan bo'lsa, bosqichning o'zi ham
+  promptga kirmaydi. Aralash bosqich (ochiq amali bor) qoladi. Yashirilgan bosqichlar soni
+  `withheld` ga qo'shiladi.
+- **Rad etish qoidalari:** `pattern_key` ning oxirgi segmenti amal kaliti; faqat
+  ko'rinadigan amallar kaliti qoladi. Reja umuman yuklanmagan bo'lsa hech biri yuborilmaydi.
+
+**Test:** 3 ta (yashirish, rad etish kalitlari, ruxsat berilganda ikkalasi ham ko'rinishi).
+
+**Qolgan cheklov (ochiq yozaman).** Hech qanday amal biriktirilmagan bosqich (0 ta amal)
+saqlanadi — uning nomidan sohani aniqlab bo'lmaydi, lekin nazariy jihatdan nom o'zi
+mazmun oshkor qilishi mumkin. Bu holat hozircha filtrlanmaydi.

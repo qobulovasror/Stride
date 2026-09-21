@@ -117,6 +117,8 @@ class S {
   static const aiFact = 'Tasdiqlangan';
   static const aiInferred = 'AI taxmini';
   static const shareWithAi = 'AIga yuborilsin';
+  static const aiWithheldTitle = 'AI bu qismlarni ko\u2018rmayapti';
+  static const aiWithheldHint = 'Ulashishni sozlamalardan yoqishingiz mumkin.';
   static const weeklyReview = 'Haftalik sharh';
 
   // Natijalar

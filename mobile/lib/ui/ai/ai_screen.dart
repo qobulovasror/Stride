@@ -23,11 +23,13 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   bool _sending = false;
   String? _error;
   bool _loaded = false;
+  List<String> _withheld = const [];
 
   @override
   void initState() {
     super.initState();
     _loadHistory();
+    _loadWithheld();
   }
 
   @override
@@ -35,6 +37,16 @@ class _AiScreenState extends ConsumerState<AiScreen> {
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadWithheld() async {
+    try {
+      final ctx = await ref.read(repositoryProvider).aiContext();
+      if (!mounted) return;
+      setState(() => _withheld = ((ctx['withheldFromAi'] as List?) ?? const []).map((e) => '$e').toList());
+    } on ApiException {
+      // offline — banner ko'rsatilmaydi
+    }
   }
 
   Future<void> _loadHistory() async {
@@ -70,6 +82,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
       final res = await ref.read(repositoryProvider).chat(text);
       final proposal = res['proposal'] as Map?;
       setState(() {
+        _withheld = ((res['withheldFromAi'] as List?) ?? const []).map((e) => '$e').toList();
         _messages.add((
           role: 'assistant',
           text: '${res['reply']}',
@@ -140,6 +153,28 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                     : Icons.cloud_off_outlined,
                 text: '${aiStatus.valueOrNull!['note']}',
                 warning: aiStatus.valueOrNull!['available'] != true,
+              ),
+            ),
+          // Ruxsat berilmagani uchun AI ko'rmayotgan qismlar ochiq ko'rsatiladi.
+          if (_withheld.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.md),
+              child: StrideCard(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AiContextScreen()),
+                ).then((_) => _loadWithheld()),
+                child: Row(children: [
+                  Icon(Icons.visibility_off_outlined, color: context.c.textSecondary),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(S.aiWithheldTitle, style: t.labelLarge),
+                      const SizedBox(height: 2),
+                      Text('${_withheld.join(', ')}. ${S.aiWithheldHint}', style: t.bodyMedium),
+                    ]),
+                  ),
+                  Icon(Icons.chevron_right, color: context.c.textSecondary),
+                ]),
               ),
             ),
           proposals.maybeWhen(

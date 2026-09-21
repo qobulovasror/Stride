@@ -77,6 +77,22 @@ class _AiContextScreenState extends ConsumerState<AiContextScreen> {
     _reload();
   }
 
+  static String _consentLabel(String scope) => switch (scope) {
+        'profile' => 'Profil cheklovlari',
+        'health_records' => 'Sog\u2018liq qaydlari (mashq, uyqu, ovqat)',
+        'spiritual' => 'Ma\u2019naviy bo\u2018lim',
+        'chat_excerpts' => 'Suhbat parchalari',
+        _ => scope,
+      };
+
+  static String _consentHint(String scope) => switch (scope) {
+        'profile' => 'Ish vaqti, jihoz va boshqa reja cheklovlari.',
+        'health_records' => 'Bularsiz AI mashq va uyqu rejangiz haqida maslahat bera olmaydi.',
+        'spiritual' => 'Diniy amallaringiz va ularning qaydlari.',
+        'chat_excerpts' => 'Import qilingan suhbat matni.',
+        _ => '',
+      };
+
   static String _categoryLabel(String c) => switch (c) {
         'work' => 'Ish',
         'schedule' => 'Jadval',
@@ -106,6 +122,8 @@ class _AiContextScreenState extends ConsumerState<AiContextScreen> {
           final facts = (snap.data!['facts'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
           final sent = Map<String, dynamic>.from(snap.data!['sentToAi'] as Map);
           final declined = (snap.data!['declinedPatterns'] as List? ?? []).map((e) => '$e').toList();
+          final consents = (snap.data!['consents'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          final withheld = ((snap.data!['withheldFromAi'] as List?) ?? const []).map((e) => '$e').toList();
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.xl),
@@ -120,6 +138,31 @@ class _AiContextScreenState extends ConsumerState<AiContextScreen> {
                     '• Oxirgi ${sent['statsPeriodDays']} kunlik statistika (ilova hisobidan)',
                     style: t.bodyLarge,
                   ),
+                ]),
+              ),
+              const SizedBox(height: Space.lg),
+              const SectionTitle(S.consents),
+              StrideCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    withheld.isEmpty
+                        ? 'Hozircha hamma ruxsat berilgan qismlar yuborilmoqda.'
+                        : '${S.aiWithheldTitle}: ${withheld.join(', ')}.',
+                    style: t.bodyMedium,
+                  ),
+                  for (final c in consents)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: c['granted'] == true,
+                      title: Text(_consentLabel('${c['scope']}')),
+                      subtitle: Text(_consentHint('${c['scope']}'), style: t.bodyMedium),
+                      onChanged: _busy
+                          ? null
+                          : (v) async {
+                              await ref.read(repositoryProvider).setConsent('${c['scope']}', v);
+                              _reload();
+                            },
+                    ),
                 ]),
               ),
               const SizedBox(height: Space.lg),

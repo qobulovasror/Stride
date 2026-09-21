@@ -11,19 +11,40 @@ export const CONSENT_SCOPES = ['profile', 'health_records', 'spiritual', 'chat_e
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
 /**
- * Standart holat. Sabab:
- * - `profile` va `health_records` yoqiq: ilovaning asosiy AI vazifalari (tushuntirish,
- *   vaqtga moslash, haftalik sharh) shu ma'lumotsiz umuman ishlamaydi; foydalanuvchi
- *   ularni bir teginishda o'chira oladi va nima yuborilayotgani AI ekranida ko'rinadi.
- * - `spiritual` o'chiq: diniy amal ma'lumoti alohida sezgir; foydalanuvchi ataylab yoqadi.
- * - `chat_excerpts` o'chiq: import qilingan suhbat matni o'z-o'zidan AIga qaytarilmaydi.
+ * Standart holat — mahsulot rejasi §10 talabi: sog'liq qaydlari, ma'naviy bo'lim va
+ * suhbat parchalari AIga faqat foydalanuvchi ochiq ruxsat bergandan keyin yuboriladi.
+ *
+ * `profile` yoqiq: bular foydalanuvchi o'zi kiritgan yoki import qilgan reja cheklovlari
+ * (ish vaqti, jihoz) — sog'liq yoki diniy ma'lumot emas.
+ *
+ * Ruxsatsiz AI imkoniyati cheklanadi: kontekstda `<yashirilgan>` bloki bo'ladi va
+ * ilova AI ekranida nima yuborilmayotganini hamda uni qanday yoqishni ko'rsatadi.
  */
 export const DEFAULT_CONSENTS: Record<ConsentScope, boolean> = {
   profile: true,
-  health_records: true,
+  health_records: false,
   spiritual: false,
   chat_excerpts: false,
 };
+
+/** Mazmun doiralari — AIga yuboriladigan reja/qayd mazmunini ochadi. */
+export const CONTENT_SCOPES: ConsentScope[] = ['profile', 'health_records', 'spiritual'];
+
+/**
+ * `002` migratsiyasidan oldingi chat xabarlari qaysi doiralar bilan tuzilgani
+ * noma'lum. Ular `legacy_unknown` bilan belgilanadi va faqat barcha mazmun
+ * doiralari yoqilgan holatda kontekstga kiritiladi.
+ */
+export const LEGACY_SCOPE = 'legacy_unknown';
+
+/**
+ * Hech qanday doira berilmagan holatda yoziladigan belgi.
+ * Bo'sh massiv (`'{}'`) YOZILMAYDI: SQL da `'{}' <@ anything` doim rost, shuning uchun
+ * bo'sh qiymat "hech narsa yo'q" va "noma'lum (migratsiyagacha)" holatlarini
+ * ajratmay qolar edi. Endi bo'sh massiv faqat eski qatorlarda uchraydi va
+ * o'qishda ham alohida chiqarib tashlanadi.
+ */
+export const NO_SCOPE = 'none';
 
 /** Soha → qaysi ruxsat uni ochadi. */
 const DOMAIN_SCOPE: Record<string, ConsentScope | null> = {
@@ -46,6 +67,19 @@ export async function loadConsents(db: Db, userId: string): Promise<ConsentMap> 
 
 export function grantedScopes(consents: ConsentMap): ConsentScope[] {
   return CONSENT_SCOPES.filter((s) => consents[s] === true);
+}
+
+/** Xabarni yozishda ishlatiladigan doiralar ro'yxati (hech qachon bo'sh emas). */
+export function messageScopes(consents: ConsentMap): string[] {
+  const granted: string[] = grantedScopes(consents);
+  return granted.length ? granted : [NO_SCOPE];
+}
+
+/** Chat tarixini filtrlash uchun: berilgan doiralar + (to'liq ruxsatda) legacy. */
+export function historyScopes(consents: ConsentMap): string[] {
+  const granted: string[] = [...grantedScopes(consents), NO_SCOPE];
+  if (CONTENT_SCOPES.every((s) => consents[s] === true)) granted.push(LEGACY_SCOPE);
+  return granted;
 }
 
 export function domainAllowed(domain: string, consents: ConsentMap): boolean {

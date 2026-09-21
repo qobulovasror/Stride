@@ -66,6 +66,8 @@ export async function buildAiContext(
     : { rows: [] as Array<Record<string, unknown>> };
 
   const declined = await db.query('select pattern_key from proposal_preferences where user_id=$1', [userId]);
+  // Rad etish qoidalari amal kalitini o'z ichiga oladi — yashirilgan amalnikini bermaymiz.
+  let allowedActionKeys: Set<string> | null = null;
 
   let snapshot: PlanSnapshot | null = null;
   let stats: ReturnType<typeof summarize> | null = null;
@@ -75,8 +77,21 @@ export async function buildAiContext(
     const full = await loadSnapshot(db, plan.id, plan.current_version_id);
     const allowed = full.actions.filter((a) => domainAllowed(a.domain, consents));
     const hidden = full.actions.length - allowed.length;
-    snapshot = { ...full, actions: allowed };
+
+    // Bosqich nomlari ham mazmun oshkor qiladi: agar bosqichdagi BARCHA amallar
+    // yashirilgan bo'lsa, bosqichning o'zi ham promptga kirmaydi.
+    const allowedKeys = new Set(allowed.map((a) => a.stableKey));
+    const phaseHasAllowed = new Set(allowed.map((a) => a.phaseKey).filter(Boolean) as string[]);
+    const phaseHadAny = new Set(full.actions.map((a) => a.phaseKey).filter(Boolean) as string[]);
+    const visiblePhases = full.phases.filter(
+      (ph) => !phaseHadAny.has(ph.stableKey) || phaseHasAllowed.has(ph.stableKey),
+    );
+    const hiddenPhases = full.phases.length - visiblePhases.length;
+
+    snapshot = { ...full, phases: visiblePhases, actions: allowed };
     if (hidden > 0) withheld.push(`${hidden} ta yopiq sohadagi amal`);
+    if (hiddenPhases > 0) withheld.push(`${hiddenPhases} ta bosqich`);
+    allowedActionKeys = allowedKeys;
 
     const from = options.from ?? addDays(today, -13);
     const to = options.to ?? today;
@@ -98,7 +113,9 @@ export async function buildAiContext(
       validFrom: f.valid_from ? String(f.valid_from) : null,
       validTo: f.valid_to ? String(f.valid_to) : null,
     })),
-    declinedPatterns: declined.rows.map((d) => d.pattern_key as string),
+    declinedPatterns: declined.rows
+      .map((d) => d.pattern_key as string)
+      .filter((key) => patternIsVisible(key, allowedActionKeys)),
     withheld,
     consents,
     granted: grantedScopes(consents),
@@ -138,4 +155,17 @@ export function renderContext(ctx: AiContext): string {
     lines.push(`<yashirilgan>Foydalanuvchi ruxsat bermagani uchun berilmadi: ${ctx.withheld.join(', ')}. Ular haqida taxmin qilma va so'rama.</yashirilgan>`);
   }
   return lines.join('\n');
+}
+
+
+/**
+ * `pattern_key` ko'rinishlari: `update_action:<stableKey>`, `remove_action:<stableKey>`,
+ * `add:<domain>:<stableKey>`. Oxirgi segment amal kaliti bo'ladi.
+ * Reja yuklanmagan bo'lsa (kalitlar ro'yxati yo'q) hech narsa yuborilmaydi.
+ */
+function patternIsVisible(key: string, allowed: Set<string> | null): boolean {
+  if (!allowed) return false;
+  const parts = key.split(':');
+  const stableKey = parts.at(-1) ?? '';
+  return allowed.has(stableKey);
 }
