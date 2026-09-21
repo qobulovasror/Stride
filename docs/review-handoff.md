@@ -113,7 +113,7 @@ Eng muhim testlar qayerda:
 
 ## 6. Qurilmada tekshirilgan (emulator: Pixel_7, Android 16, API 36)
 
-`docs/screenshots/` da haqiqiy ekran suratlari:
+`docs/screenshots/` da Pixel_7 emulatorida olingan 10 ta haqiqiy ekran surati (tavsiflar `docs/screenshots/README.md` da):
 
 | Fayl | Nima ko'rsatadi |
 |---|---|

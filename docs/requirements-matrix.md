@@ -121,7 +121,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | D-8 | Kontrast: matn ≥ 4.5:1, matnsiz ≥ 3:1 | `mobile/test/contrast_test.dart` — 3 palitra × 2 mavzu × 12 juft | bajarilgan |
 | D-9 | Yashil qiymatlar hujjatdagi hex bilan aynan | `contrast_test.dart` "yashil palitra hujjatdagi qiymatlarga mos" | bajarilgan |
 | D-10 | Indigo/terrakota qiymatlari hujjatda yo'q edi — bu yerda tanlandi va kontrast bilan tekshirildi | `tokens.dart` izohi + `contrast_test.dart` | bajarilgan |
-| D-11 | Emulator/qurilmada vizual QA | `docs/screenshots/*.png` — Pixel_7 / Android 16 (API 36) da olingan 8 ta haqiqiy ekran surati; to'liq oqim yurgizildi | qisman — katta shrift, to'q mavzu va TalkBack ekranda sinalmadi |
+| D-11 | Emulator/qurilmada vizual QA | `docs/screenshots/*.png` — Pixel_7 / Android 16 (API 36) da olingan 10 ta haqiqiy ekran surati; to'liq oqim yurgizildi | qisman — katta shrift, to'q mavzu va TalkBack ekranda sinalmadi |
 
 ## F. Tashqi shartga bog'liq
 
