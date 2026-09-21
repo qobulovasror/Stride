@@ -8,8 +8,12 @@ declare module 'fastify' {
   interface FastifyRequest { principal?: Principal }
 }
 
+/**
+ * `/v1/*` — hisob egasining ilovasi uchun. MCP tokeni bu yerga kira olmaydi;
+ * tashqi AI uchun yagona yuza `/mcp` va u yerda har vosita `requireScope` chaqiradi.
+ */
 export async function authHook(req: FastifyRequest) {
-  req.principal = await requirePrincipal(req);
+  req.principal = await requirePrincipal(req, 'mobile');
 }
 
 export function principal(req: FastifyRequest): Principal {

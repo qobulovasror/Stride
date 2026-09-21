@@ -19,3 +19,4 @@ mobile/web/
 
 # Flutter build artefakti (katta)
 mobile/build/
+server/.vitest/

@@ -39,11 +39,20 @@ export async function principalFromToken(token: string): Promise<Principal | nul
   return { userId: row.user_id, timezone: row.timezone, kind: row.kind, grantId: row.id, clientId: row.client_id, scopes: row.scopes };
 }
 
-export async function requirePrincipal(req: FastifyRequest): Promise<Principal> {
+export async function requirePrincipal(req: FastifyRequest, kind?: Principal['kind']): Promise<Principal> {
   const t = bearerOf(req);
   if (!t) throw err.forbidden('Token yo‘q');
   const p = await principalFromToken(t);
   if (!p) throw err.forbidden('Token yaroqsiz yoki bekor qilingan');
+  if (kind && p.kind !== kind) {
+    // MCP tokeni hisob egasining ilovasi o'rniga ishlata olmaydi:
+    // tashqi AI uchun yagona yuza — `/mcp`.
+    throw err.forbidden(
+      kind === 'mobile'
+        ? 'Bu yo‘l hisob egasining ilovasi uchun. Tashqi AI yordamchisi /mcp yuzasidan foydalanadi.'
+        : `Token turi mos emas: ${kind} kutilgan`,
+    );
+  }
   return p;
 }
 

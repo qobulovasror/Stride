@@ -38,6 +38,27 @@ export function auth(u: TestUser) {
   return { authorization: `Bearer ${u.token}` };
 }
 
+/** Test uchun MCP granti: OAuth oqimini takrorlamasdan token beradi. */
+export async function mcpToken(u: TestUser, scopes: string[], clientName = 'Test MCP mijozi'): Promise<string> {
+  const { newToken, tokenHash } = await import('../src/lib/crypto.js');
+  const clientId = `cli_test_${randomUUID().slice(0, 8)}`;
+  await pool.query(
+    'insert into oauth_clients (id, name, redirect_uris) values ($1,$2,$3)',
+    [clientId, clientName, ['http://127.0.0.1:9999/cb']],
+  );
+  const token = newToken('stx');
+  await pool.query(
+    `insert into access_grants (user_id, client_id, kind, token_hash, scopes, label)
+     values ($1,$2,'mcp',$3,$4,$5)`,
+    [u.userId, clientId, tokenHash(token), scopes, clientName],
+  );
+  return token;
+}
+
+export function bearer(token: string) {
+  return { authorization: `Bearer ${token}` };
+}
+
 export async function importSampleJson(u: TestUser, overrides: Record<string, unknown> = {}) {
   const a = await testApp();
   const { readFile } = await import('node:fs/promises');
