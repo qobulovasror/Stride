@@ -130,10 +130,17 @@ class _AiScreenState extends ConsumerState<AiScreen> {
               ),
             ]),
           ),
-          if (aiStatus.valueOrNull?['isRealProvider'] == false)
+          // AI holati: sozlanmagan / demo o'rinbosar / real provayder.
+          if (aiStatus.valueOrNull != null && aiStatus.valueOrNull!['note'] != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.md),
-              child: _Banner(icon: Icons.science_outlined, text: S.aiMock),
+              child: _Banner(
+                icon: aiStatus.valueOrNull!['available'] == true
+                    ? Icons.science_outlined
+                    : Icons.cloud_off_outlined,
+                text: '${aiStatus.valueOrNull!['note']}',
+                warning: aiStatus.valueOrNull!['available'] != true,
+              ),
             ),
           proposals.maybeWhen(
             data: (list) => list.isEmpty
