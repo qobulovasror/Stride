@@ -36,6 +36,8 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F6.4 | Zid qaydlar jim bosilmaydi | `has_conflict` + `ConflictSheet` + `/records/resolve-conflict` | `sync.test.ts` "zid qaydlar…", `today_widget_test.dart` | bajarilgan |
 | F6.5 | MCP oxirgi sinxronlangan ma'lumot va vaqtni ko'rsatadi | `mcp/server.ts::syncInfo` | `mcp.test.ts` (`sync.note` tekshiriladi) | bajarilgan |
 | F7.1 | Tushuntirish, import, vaqt chekloviga mos taklif, haftalik sharh | `ai/chat-service.ts`, `ai/import-service.ts` | `ai.test.ts` (5 test), `import.test.ts` | qisman — real provayder bilan tekshirilmagan |
+| F7.6 | Mock adapter va namuna ma'lumot faqat demo/test rejimida | `ai/index.ts::mockAllowed`, `db/seed-demo.ts` | Qo'lda tekshirildi: `DEMO_MODE=false` bilan `/v1/ai/chat` → `503 ai_unavailable`, `/v1/plans` → `201` | bajarilgan |
+| F7.7 | AI ishlamaganda asosiy reja ishlaydi | AI yo'llari alohida; domen AI ga bog'liq emas | Yuqoridagi qo'lda tekshiruv + `ai.test.ts` "AI ishlamasa ham haftalik statistika qaytadi" | bajarilgan |
 | F7.2 | Statistikani deterministik kod hisoblaydi | `domain/stats.ts`; AI faqat matn yozadi | `ai.test.ts` "statistikani kod hisoblaydi — AI raqamni o'zgartira olmaydi" | bajarilgan |
 | F7.3 | AI javobi sxema va domen qoidalaridan tekshiriladi | `chatProposalOut` → `planOps` → `applyOps` | `ai.test.ts` "sxemaga mos kelmagan javob…", "domen qoidasini buzgan…" | bajarilgan |
 | F7.4 | Yangi o'zgarish rejaga to'g'ridan-to'g'ri yozilmaydi | Faqat `change_proposals` yaratiladi | `ai.test.ts` "AI taklifi darhol qo'llanmaydi", `mcp.test.ts` | bajarilgan |

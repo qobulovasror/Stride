@@ -62,17 +62,43 @@ curl -s localhost:8787/health
 
 ### AI provayderi
 
-Standart holat `AI_PROVIDER=mock` — tarmoqqa chiqmaydigan, qoidaga asoslangan o'rinbosar (demo va testlar uchun).
-Real provayderni yoqish:
+Real provayderni yoqish (`.env.example` dagi standart):
 
 ```bash
 # server/.env
 AI_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...        # faqat serverda; git ga tushmaydi
 AI_MODEL=claude-sonnet-5            # model konfiguratsiyadan olinadi, kodda qotirilmagan
+DEMO_MODE=false
 ```
 
-Provayder almashtiriladigan: `server/src/ai/provider.ts` interfeysini bajaruvchi yangi klass qo'shib, `server/src/ai/index.ts` da ro'yxatga oling.
+Kalit bo'lmasa AI yo'llari `503 ai_unavailable` qaytaradi — **ilovaning qolgan qismi
+(reja, sessiya, qayd, statistika) odatdagidek ishlaydi.**
+
+Kalitsiz sinab ko'rish uchun demo rejimi:
+
+```bash
+AI_PROVIDER=mock
+DEMO_MODE=true
+```
+
+`mock` — tarmoqqa chiqmaydigan, qoidaga asoslangan o'rinbosar. **U faqat `DEMO_MODE=true`
+yoki `NODE_ENV=test` bilan ishlaydi**, va uning javoblari AI sifatining dalili emas.
+
+Holatni ko'rish: `curl -s localhost:8787/health` yoki ilovada AI → holat qatori.
+
+Provayder almashtiriladigan: `server/src/ai/provider.ts` interfeysini bajaruvchi yangi klass qo'shib,
+`server/src/ai/index.ts` da ro'yxatga oling.
+
+### Namuna ma'lumot
+
+```bash
+cd server && DEMO_MODE=true npm run seed:demo
+# demo@stride.local / demo-parol-12345 — 5 amalli namuna reja
+```
+
+Namuna faqat `DEMO_MODE=true` bilan yaratiladi va alohida hisobda turadi, shuning uchun
+haqiqiy qaydlaringiz bilan aralashmaydi.
 
 ## 4. Mobil ilova
 

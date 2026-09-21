@@ -169,6 +169,11 @@ Model `AI_MODEL` env dan; kodda qotirilmagan.
 **Nega Anthropic:** tool-use orqali sxemaga majburlash, uzun o'zbekcha import matni uchun katta kontekst.
 Bu yakuniy majburiyat emas — interfeys ortida OpenAI yoki boshqasi qo'shiladi.
 
+**Mock chegarasi.** `MockProvider` faqat `DEMO_MODE=true` yoki `NODE_ENV=test` bilan tanlanadi.
+Aks holda `aiProvider()` `AiUnavailableError` tashlaydi va AI yo'llari `503` qaytaradi —
+reja, sessiya va statistika esa odatdagidek ishlaydi. Namuna ma'lumot (`npm run seed:demo`)
+ham shu bayroqqa bog'langan.
+
 ### Qat'iy chegaralar
 
 1. **Statistikani AI hisoblamaydi.** `domain/stats.ts` hisoblaydi, natija promptga `<statistika>` sifatida kiradi.

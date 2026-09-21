@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { authHook, principal } from './util.js';
 import { chat, weeklyReview } from '../ai/chat-service.js';
-import { aiProvider } from '../ai/index.js';
+import { aiStatus } from '../ai/index.js';
 import { buildAiContext } from '../ai/context.js';
 import { isoDate } from '../domain/types.js';
 import { err } from '../domain/errors.js';
@@ -11,13 +11,7 @@ import { err } from '../domain/errors.js';
 export async function aiRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authHook);
 
-  app.get('/v1/ai/status', async () => {
-    const p = aiProvider();
-    return {
-      provider: p.name, model: p.model, isRealProvider: p.isReal,
-      note: p.isReal ? null : 'Real AI provayderi sozlanmagan; javoblar o‘rinbosar tomonidan yaratilmoqda.',
-    };
-  });
+  app.get('/v1/ai/status', async () => aiStatus());
 
   app.post('/v1/ai/chat', async (req) => {
     const p = principal(req);

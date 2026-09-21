@@ -13,7 +13,7 @@ import { aiRoutes } from './api/ai-routes.js';
 import { settingsRoutes } from './api/settings-routes.js';
 import { oauthRoutes } from './api/oauth-routes.js';
 import { mcpRoutes } from './mcp/server.js';
-import { aiProvider } from './ai/index.js';
+import { aiStatus } from './ai/index.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -29,10 +29,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   installErrorHandler(app);
 
-  app.get('/health', async () => {
-    const p = aiProvider();
-    return { ok: true, env: config.env, ai: { provider: p.name, model: p.model || null, isRealProvider: p.isReal } };
-  });
+  app.get('/health', async () => ({ ok: true, env: config.env, ai: aiStatus() }));
 
   await app.register(authRoutes);
   await app.register(planRoutes);
