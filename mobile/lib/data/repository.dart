@@ -12,15 +12,16 @@ class SyncStatus {
     required this.online,
     this.lastSyncedAt,
     this.lastError,
-    this.rejected = 0,
+    this.failed = 0,
   });
   final int pending;
   final bool online;
   final DateTime? lastSyncedAt;
   final String? lastError;
 
-  /// Server qabul qilmagan yozuvlar soni (masalan rejadan olib tashlangan sessiya).
-  final int rejected;
+  /// Server qabul qilmagan va lokal saqlanib turgan qaydlar soni.
+  /// Ular yo'qolmaydi: foydalanuvchi ko'rishi, qayta yuborishi yoki o'chirishi mumkin.
+  final int failed;
 }
 
 /// Offline-first repozitoriy: avval lokal SQLite, keyin server.
@@ -34,14 +35,14 @@ class Repository {
   bool _online = true;
   DateTime? _lastSyncedAt;
   String? _lastError;
-  int _rejected = 0;
 
   bool get isOnline => _online;
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
   Future<SyncStatus> status() async => SyncStatus(
         pending: await db.outboxCount(), online: _online,
-        lastSyncedAt: _lastSyncedAt, lastError: _lastError, rejected: _rejected,
+        lastSyncedAt: _lastSyncedAt, lastError: _lastError,
+        failed: await db.failedCount(),
       );
 
   // ------------------------------------------------------------- bugun
@@ -153,12 +154,18 @@ class Repository {
         ...((res['applied'] as List?) ?? const []).map((e) => '$e'),
         ...((res['duplicates'] as List?) ?? const []).map((e) => '$e'),
       };
-      final rejectedIds = ((res['rejected'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => '${e['clientEventId']}')
-          .toSet();
-      settled.addAll(rejectedIds);
-      _rejected = rejectedIds.length;
+      final rejectedList = ((res['rejected'] as List?) ?? const []).whereType<Map>().toList();
+      final rejectedReasons = {
+        for (final r in rejectedList) '${r['clientEventId']}': '${r['reason'] ?? 'rejected'}',
+      };
+      settled.addAll(rejectedReasons.keys);
+
+      // Rad etilgan yozuv navbatdan chiqadi, lekin YO'QOLMAYDI:
+      // mazmuni va sababi bilan lokal arxivga ko'chiriladi.
+      final rejectedItems = items
+          .where((i) => rejectedReasons.containsKey('${i.payload['clientEventId']}'))
+          .toList();
+      await db.moveToFailed(rejectedItems, rejectedReasons);
 
       final done = items
           .where((i) => settled.contains('${i.payload['clientEventId']}'))
@@ -167,9 +174,9 @@ class Repository {
       // Server hech narsa qaytarmasa (eski versiya) — eski xulq: hammasini tozalash.
       await db.dropOutbox(done.isEmpty && settled.isEmpty ? items.map((e) => e.id).toList() : done);
       _online = true;
-      _lastError = rejectedIds.isEmpty
+      _lastError = rejectedReasons.isEmpty
           ? null
-          : '${rejectedIds.length} ta qayd qabul qilinmadi (sessiya rejadan olib tashlangan bo\u2018lishi mumkin)';
+          : '${rejectedReasons.length} ta qayd qabul qilinmadi (sessiya rejadan olib tashlangan bo\u2018lishi mumkin)';
       _lastSyncedAt = DateTime.now();
       await db.set('last_sync', _lastSyncedAt!.toIso8601String());
     } on ApiException catch (e) {
@@ -177,6 +184,24 @@ class Repository {
       _lastError = e.message;
       await db.markOutboxError(items.map((e) => e.id).toList(), e.message);
     }
+    return status();
+  }
+
+  Future<List<FailedRecord>> failedRecords() => db.failedRecords();
+
+  /// Rad etilgan qaydni boshqa sessiyaga bog'lab yoki o'zgartirmasdan qayta yuborish.
+  Future<SyncStatus> retryFailed(int id, {String? occurrenceId}) async {
+    final list = await db.failedRecords();
+    final rec = list.where((r) => r.id == id).firstOrNull;
+    if (rec == null) return status();
+    final payload = Map<String, dynamic>.from(rec.payload);
+    if (occurrenceId != null) payload['occurrenceId'] = occurrenceId;
+    await db.requeueFailed(id, payload: payload);
+    return flush();
+  }
+
+  Future<SyncStatus> discardFailed(int id) async {
+    await db.dropFailed(id);
     return status();
   }
 

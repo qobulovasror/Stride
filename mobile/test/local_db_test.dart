@@ -155,8 +155,84 @@ void main() {
     final status = await repo.flush();
     expect((lastBody['completions'] as List), hasLength(2));
     expect(status.pending, 0, reason: 'ikkala yozuv ham hal bo‘ldi');
-    expect(status.rejected, 1);
+    expect(status.failed, 1, reason: 'rad etilgan yozuv arxivga ko‘chdi');
     expect(status.lastError, contains('qabul qilinmadi'));
+
+    // S7: rad etilgan qaydning MAZMUNI saqlanadi.
+    final failed = await repo.failedRecords();
+    expect(failed, hasLength(1));
+    expect(failed.first.clientEventId, 'evt-gone-0001');
+    expect(failed.first.payload['occurrenceId'], 'gone');
+    expect(failed.first.reason, 'occurrence_not_found');
+    expect(failed.first.kind, 'completion');
+  });
+
+  test('rad etilgan qayd restartdan keyin ham saqlanadi va qayta yuboriladi', () async {
+    // S7 regressiyasi: durable arxiv + tuzatib qayta yuborish yo‘li.
+    final tmp = Directory.systemTemp.createTempSync('stride_failed');
+    final path = p.join(tmp.path, 'failed.db');
+    await db.close();
+    db = await LocalDb.open(path: path);
+
+    // Server `occurrenceId == 'gone'` bo'lgan har qanday yozuvni rad etadi
+    // (haqiqiy `/v1/records/sync` xulqi: per-item natija).
+    final sent = <Map<String, dynamic>>[];
+    final client = MockClient((req) async {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      final all = <Map<String, dynamic>>[
+        ...(body['completions'] as List).cast<Map<String, dynamic>>(),
+        ...(body['measurements'] as List).cast<Map<String, dynamic>>(),
+        ...(body['sleepSegments'] as List).cast<Map<String, dynamic>>(),
+      ];
+      sent.addAll(all);
+      final rejected = all.where((e) => e['occurrenceId'] == 'gone').toList();
+      final applied = all.where((e) => e['occurrenceId'] != 'gone').toList();
+      return http.Response(
+        jsonEncode({
+          'applied': applied.map((e) => e['clientEventId']).toList(),
+          'duplicates': const [], 'conflicts': const [],
+          'rejected': rejected
+              .map((e) => {'clientEventId': e['clientEventId'], 'reason': 'occurrence_not_found'})
+              .toList(),
+        }),
+        200,
+      );
+    });
+    var repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+
+    await db.enqueue('measurement', {
+      'clientEventId': 'evt-m-failed01', 'metric': 'weight_kg', 'value': 72.5, 'unit': 'kg',
+      'occurrenceId': 'gone', 'recordedAt': '2026-09-21T06:00:00.000Z',
+    });
+    await db.enqueue('completion', {
+      'clientEventId': 'evt-c-failed01', 'occurrenceId': 'gone', 'status': 'done',
+      'recordedAt': '2026-09-21T06:00:00.000Z',
+    });
+    await repo.flush();
+    expect(await db.outboxCount(), 0);
+    expect(await db.failedCount(), 2);
+
+    // "Ilovani yopib ochish".
+    await db.close();
+    db = await LocalDb.open(path: path);
+    repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+
+    final restored = await repo.failedRecords();
+    expect(restored, hasLength(2));
+    final completion = restored.firstWhere((r) => r.kind == 'completion');
+    expect(completion.payload['occurrenceId'], 'gone');
+
+    // Boshqa sessiyaga bog‘lab qayta yuborish.
+    final after = await repo.retryFailed(completion.id, occurrenceId: 'live');
+    expect(after.failed, 1, reason: 'faqat bittasi qayta yuborildi');
+    expect(sent.any((c) => c['occurrenceId'] == 'live'), isTrue);
+
+    // Qolganini o‘chirish.
+    final measurement = (await repo.failedRecords()).single;
+    final done = await repo.discardFailed(measurement.id);
+    expect(done.failed, 0);
+
+    tmp.deleteSync(recursive: true);
   });
 
 

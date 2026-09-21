@@ -11,6 +11,7 @@ import '../widgets/common.dart';
 import 'action_detail_screen.dart';
 import 'adjust_today_sheet.dart';
 import 'conflict_sheet.dart';
+import 'failed_records_sheet.dart';
 
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
@@ -48,6 +49,7 @@ class TodayScreen extends ConsumerWidget {
                   items: items,
                   pending: sync.valueOrNull?.pending ?? 0,
                   online: sync.valueOrNull?.online ?? true,
+                  failed: sync.valueOrNull?.failed ?? 0,
                 ),
               ),
             ),
@@ -92,11 +94,15 @@ class _Header extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.date, required this.items, required this.pending, required this.online});
+  const _Body({
+    required this.date, required this.items, required this.pending,
+    required this.online, this.failed = 0,
+  });
   final String date;
   final List<ActionOccurrence> items;
   final int pending;
   final bool online;
+  final int failed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -110,6 +116,10 @@ class _Body extends ConsumerWidget {
     return SliverList(
       delegate: SliverChildListDelegate([
         OfflineBanner(pending: pending, online: online),
+        if (failed > 0) ...[
+          _FailedBanner(date: date, count: failed),
+          const SizedBox(height: Space.md),
+        ],
         for (final o in conflicts) ...[
           _ConflictBanner(occurrence: o),
           const SizedBox(height: Space.md),
@@ -326,6 +336,35 @@ class _AdjustButton extends ConsumerWidget {
           const Icon(Icons.tune, size: 18),
           const SizedBox(width: Space.sm),
           Flexible(child: Text(S.adjustToday)),
+        ]),
+      );
+}
+
+/// Server qabul qilmagan qaydlar yo'qolmaydi — bu yerdan ko'rish va tuzatish mumkin.
+class _FailedBanner extends StatelessWidget {
+  const _FailedBanner({required this.date, required this.count});
+  final String date;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => StrideCard(
+        border: context.c.warning,
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) => FailedRecordsSheet(date: date),
+        ),
+        child: Row(children: [
+          Icon(Icons.report_gmailerrorred_outlined, color: context.c.warning),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${S.failedTitle}: $count', style: Theme.of(context).textTheme.labelLarge),
+              Text('Ko\u2018rish va tuzatish', style: Theme.of(context).textTheme.bodyMedium),
+            ]),
+          ),
+          Icon(Icons.chevron_right, color: context.c.textSecondary),
         ]),
       );
 }

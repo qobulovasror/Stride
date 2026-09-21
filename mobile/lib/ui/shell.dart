@@ -29,8 +29,11 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     Reminders.instance.pendingOccurrenceId.addListener(_openPendingNotification);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await ref.read(repositoryProvider).flush();
+      // `syncReminders` kerakli oynani o'zi serverdan yuklaydi, shuning uchun
+      // Bugun ekranining yuklashi bilan poygalashmaydi.
       await ref.read(reminderSyncProvider)();
-      _openPendingNotification();
+      if (!mounted) return;
+      await _openPendingNotification();
     });
   }
 

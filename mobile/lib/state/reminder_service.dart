@@ -31,6 +31,29 @@ Future<ReminderSettings> loadReminderSettings(Repository repo, LocalDb db) async
   return ReminderSettings.fromJson(daily.first);
 }
 
+/// Eslatma rejasi uchun kerakli oynani yuklaydi va rejani tuzadi.
+///
+/// Muhim: bu yerda **serverdan interval yuklanadi** (`Repository.range`), chunki
+/// odatiy UI faqat bugungi kunni keshga oladi — aks holda ertangi sessiyalar uchun
+/// hech qachon signal yozilmaydi. Tarmoq bo'lmasa mavjud kesh ishlatiladi.
+Future<List<ScheduledReminder>> buildReminderSyncPlan({
+  required Repository repo,
+  required LocalDb db,
+  DateTime? now,
+  int days = 7,
+}) async {
+  final settings = await loadReminderSettings(repo, db);
+  final today = todayIso();
+  final until = isoOf(DateTime.parse(today).add(Duration(days: days)));
+  // `range` javobni lokal bazaga keshlaydi va offline holatda keshdan qaytaradi.
+  final occurrences = await repo.range(today, until);
+  return buildReminderPlan(
+    occurrences: occurrences,
+    settings: settings,
+    now: now ?? DateTime.now(),
+  );
+}
+
 /// Sessiyalar yoki sozlamalar o'zgarganda chaqiriladi.
 /// Idempotent: barqaror identifikatorlar tufayli qayta chaqiruv dublikat bermaydi.
 Future<int> syncReminders(Ref ref) async {
@@ -42,15 +65,7 @@ Future<int> syncReminders(Ref ref) async {
     await Reminders.instance.cancelAll();
     return 0;
   }
-  final settings = await loadReminderSettings(repo, db);
-  final today = todayIso();
-  final until = isoOf(DateTime.parse(today).add(const Duration(days: 7)));
-  final occurrences = await db.occurrencesBetween(today, until);
-  final plan = buildReminderPlan(
-    occurrences: occurrences,
-    settings: settings,
-    now: DateTime.now(),
-  );
+  final plan = await buildReminderSyncPlan(repo: repo, db: db);
   return Reminders.instance.sync(plan);
 }
 

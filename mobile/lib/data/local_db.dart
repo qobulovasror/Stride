@@ -13,8 +13,11 @@ class LocalDb {
     final dir = path ?? p.join(await getDatabasesPath(), 'stride.db');
     final d = await openDatabase(
       dir,
-      version: 1,
+      version: 2,
       onConfigure: (db) => db.execute('pragma foreign_keys = on'),
+      onUpgrade: (db, from, to) async {
+        if (from < 2) await db.execute(_failedRecordsDdl);
+      },
       onCreate: (db, _) async {
         await db.execute('create table kv (k text primary key, v text not null)');
         await db.execute('''
@@ -44,10 +47,21 @@ class LocalDb {
           create table proposals_cache (
             id text primary key, plan_id text, title text, summary text, status text,
             origin text, payload text, created_at text)''');
+        await db.execute(_failedRecordsDdl);
       },
     );
     return LocalDb._(d);
   }
+
+  /// Server qabul qilmagan qaydlar. Navbatdan chiqariladi, lekin **yo'qotilmaydi**:
+  /// foydalanuvchi ularni ko'rishi, qayta yuborishi yoki o'chirishi mumkin.
+  static const _failedRecordsDdl = '''
+    create table failed_records (
+      id integer primary key autoincrement,
+      kind text not null,
+      payload text not null,
+      reason text,
+      failed_at text not null)''';
 
   // ---------------------------------------------------------------- kv
 
@@ -118,6 +132,55 @@ class LocalDb {
   Future<void> dropOutbox(List<int> ids) async {
     if (ids.isEmpty) return;
     await db.delete('outbox', where: 'id in (${List.filled(ids.length, '?').join(',')})', whereArgs: ids);
+  }
+
+  // ---------------------------------------------------- failed records
+
+  Future<void> moveToFailed(List<OutboxItem> items, Map<String, String> reasons) async {
+    if (items.isEmpty) return;
+    await db.transaction((t) async {
+      for (final i in items) {
+        await t.insert('failed_records', {
+          'kind': i.kind,
+          'payload': jsonEncode(i.payload),
+          'reason': reasons['${i.payload['clientEventId']}'] ?? 'rejected',
+          'failed_at': DateTime.now().toIso8601String(),
+        });
+      }
+    });
+  }
+
+  Future<List<FailedRecord>> failedRecords() async {
+    final r = await db.query('failed_records', orderBy: 'id desc', limit: 200);
+    return r
+        .map((e) => FailedRecord(
+              id: e['id'] as int,
+              kind: e['kind'] as String,
+              payload: Map<String, dynamic>.from(jsonDecode(e['payload'] as String) as Map),
+              reason: e['reason'] as String? ?? '',
+              failedAt: DateTime.parse(e['failed_at'] as String),
+            ))
+        .toList();
+  }
+
+  Future<int> failedCount() async =>
+      Sqflite.firstIntValue(await db.rawQuery('select count(*) from failed_records')) ?? 0;
+
+  Future<void> dropFailed(int id) => db.delete('failed_records', where: 'id = ?', whereArgs: [id]);
+
+  /// Qaydni tuzatib yoki o'zgartirmasdan navbatga qaytaradi.
+  Future<void> requeueFailed(int id, {Map<String, dynamic>? payload}) async {
+    final r = await db.query('failed_records', where: 'id = ?', whereArgs: [id], limit: 1);
+    if (r.isEmpty) return;
+    final row = r.first;
+    final body = payload ?? Map<String, dynamic>.from(jsonDecode(row['payload'] as String) as Map);
+    await db.transaction((t) async {
+      await t.insert('outbox', {
+        'kind': row['kind'], 'payload': jsonEncode(body),
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      await t.delete('failed_records', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<void> markOutboxError(List<int> ids, String error) async {
@@ -203,7 +266,10 @@ class LocalDb {
   /// Chiqishda yoki hisobni o'chirishda lokal ma'lumotni tozalash.
   Future<void> wipe() async {
     await db.transaction((t) async {
-      for (final table in ['occurrences', 'outbox', 'session_drafts', 'plans_cache', 'proposals_cache', 'kv']) {
+      for (final table in [
+        'occurrences', 'outbox', 'failed_records', 'session_drafts',
+        'plans_cache', 'proposals_cache', 'kv',
+      ]) {
         await t.delete(table);
       }
     });

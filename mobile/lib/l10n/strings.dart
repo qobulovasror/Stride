@@ -153,6 +153,13 @@ class S {
   static const offline = 'Internet yo‘q';
   static const offlineHint = 'Saqlangan reja ishlaydi. Qaydlar navbatda turadi.';
   static const pendingCount = 'Yuborilishi kutilayotgan qayd';
+  static const failedTitle = 'Qabul qilinmagan qaydlar';
+  static const failedHint =
+      'Bu qaydlar serverga yozilmadi, lekin telefonda saqlanib turibdi. '
+      'Ularni qayta yuborish, boshqa sessiyaga bog\u2018lash yoki o\u2018chirish mumkin.';
+  static const failedRetry = 'Qayta yuborish';
+  static const failedRelink = 'Boshqa sessiyaga bog\u2018lash';
+  static const failedDiscard = 'O\u2018chirish';
   static const errorGeneric = 'Xatolik yuz berdi';
   static const permissionDenied = 'Eslatmalarga ruxsat berilmagan';
   static const permissionDeniedHint = 'Ilova ishlashda davom etadi. Ruxsatni tizim sozlamalaridan yoqishingiz mumkin.';

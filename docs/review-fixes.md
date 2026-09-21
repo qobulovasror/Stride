@@ -563,3 +563,78 @@ shartsiz `update ... set status='stale' where status='pending'` yuborardi.
 **Qolgan cheklov.** Ikki `today` chetlanishi bir kunda bir amalga zid qiymat qo'ysa,
 oxirgisi ustun keladi — chetlanishlar orasidagi to'qnashuv qoidasi hali yo'q
 (`docs/backlog.md` ga qo'shildi).
+
+## S6 · P1 — Yetti kunlik eslatma rejasi uchun sessiyalar yuklanmasdi · **tuzatildi**
+
+**Tasdiqlash.** Review haq edi: `syncReminders` faqat `db.occurrencesBetween` dan o'qirdi,
+`Repository.range` ning esa `mobile/lib` da chaqiruvchisi yo'q edi. Odatiy UI faqat
+bugungi kunni keshga oladi, shuning uchun toza o'rnatish yoki importdan keyin **ertangi
+sessiyalar uchun hech qachon signal yozilmasdi**.
+
+**Qaror.**
+- `buildReminderSyncPlan(repo, db, now, days)` — kerakli oynani **serverdan yuklaydi**
+  (`Repository.range`, u javobni lokal bazaga keshlaydi), keyin reja tuzadi.
+  Tarmoq bo'lmasa `range` keshdan qaytaradi, shuning uchun offline holatda ham ishlaydi.
+- Sozlamalar ham keshlanadi (`reminder_settings` kaliti) — offline holatda jim vaqtlar
+  va lead qiymati saqlanadi.
+- **Poyga bartaraf etildi:** `syncReminders` kerakli oynani o'zi yuklagani uchun
+  Bugun ekranining async yuklashi bilan poygalashmaydi; shell callback'i ham tartib bilan
+  (`flush → syncReminders → pending notification`) ishlaydi.
+
+**Test:** `mobile/test/reminder_sync_test.dart` — 3 test:
+bo'sh lokal bazada ertangi sessiya uchun reja tuziladi va `/v1/occurrences` chaqiriladi;
+offline holatda kesh ishlatiladi; keshlangan jim vaqtlar offline'da ham qo'llanadi.
+
+**Qolgan cheklov.** Reviewdagi qabul testi (bo'sh baza → serverda faqat ertangi amal →
+ilovani oddiy fonga qo'yib signal kelishini kutish) **qurilmada yurgizilmadi**; oldingi
+turda bugungi signal uchun shu oqim tasdiqlangan edi.
+
+## S7 · P2 — Rad etilgan offline qaydlarning mazmuni yo'qolardi · **tuzatildi**
+
+**Tasdiqlash.** Review haq edi: `rejected` clientEventId lar `settled` ga qo'shilib
+outboxdan o'chirilardi, payload esa hech qayerda saqlanmasdi; `_rejected` va `_lastError`
+faqat xotirada edi.
+
+**Qaror — durable arxiv:**
+- Lokal SQLite `failed_records` jadvali (schema v2, `onUpgrade` bilan): `kind`, to'liq
+  `payload`, `reason`, `failed_at`.
+- `flush()` rad etilgan yozuvlarni **avval arxivga ko'chiradi**, keyin navbatdan chiqaradi.
+- `SyncStatus.failed` endi xotiradan emas, **bazadan** o'qiladi — ilova qayta ochilganda ham ko'rinadi.
+- `Repository.retryFailed(id, occurrenceId?)` — qaydni o'zgartirmasdan yoki **boshqa
+  sessiyaga bog'lab** qayta yuboradi; `discardFailed(id)` — foydalanuvchi tanlovi bilan o'chiradi.
+- UI: Bugun ekranida ogohlantirish kartasi → `FailedRecordsSheet`: har qayd uchun mazmun,
+  sabab, vaqt va uchta amal (qayta yuborish / boshqa sessiyaga bog'lash / o'chirish).
+
+**Test:** `mobile/test/local_db_test.dart` — 2 test: rad etilgan qaydning mazmuni va
+sababi saqlanishi; **ilovani yopib ochgandan keyin** ham turishi, boshqa sessiyaga
+bog'lab qayta yuborilishi va o'chirilishi.
+
+**Qolgan cheklov.** Arxivdagi qaydni **tahrirlash** (masalan miqdorni to'g'rilash) UI da
+yo'q — hozircha faqat qayta bog'lash, qayta yuborish va o'chirish bor.
+
+---
+
+## Ikkinchi turning yakuniy holati
+
+| Topilma | Ustuvorlik | Holat | Regression testi |
+|---|---|---|---|
+| S1 · Sog'liq ruxsati standart yoqiq | P1 | tuzatildi | `consent-boundary.test.ts` (3) |
+| S2 · Eski chat tarixi qaytishi | P1 | tuzatildi | `consent-boundary.test.ts` (3) |
+| S3 · Bosqich nomlari va rad etish kalitlari | P1 | tuzatildi | `consent-boundary.test.ts` (3) |
+| S4 · Ko'chirilgan sessiya ufqni bloklashi | P1 | tuzatildi | `horizon.test.ts` (3) |
+| S5 · Bir kunlik tuzatish takliflarni eskirtirishi | P2 | tuzatildi | `proposal-scope.test.ts` (2) |
+| S6 · Eslatma oynasi yuklanmasligi | P1 | tuzatildi | `reminder_sync_test.dart` (3) |
+| S7 · Rad etilgan qayd mazmunining yo'qolishi | P2 | tuzatildi | `local_db_test.dart` (2) |
+
+**Testlar:** server `135` (birinchi turdan keyin `122`), mobil `48` (`44`).
+`tsc --noEmit` va `flutter analyze` toza.
+
+**Migratsiyalar:** `004` (eski chat scope'lari), `005` (`plans.generated_through`).
+Mavjud jadval yoki ma'lumot o'chirilmadi. Mobil SQLite schema v1 → v2 (`onUpgrade`).
+
+### Birinchi turdagi 12 bandning holati (qayta baholangan)
+
+R1–R11 — **tuzatilgan** (yuqoridagi jadvalga qarang).
+**R12 — qisman:** import tekshiruvida nom, davomiylik, vaqt va hafta kunlarini tuzatish bor;
+**qadamlar (`howSteps`) va batafsil miqdor muharriri hali yo'q** — `docs/backlog.md` §B3.
+Uni to'liq yopilgan deb ko'rsatmayman.

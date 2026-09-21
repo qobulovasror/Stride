@@ -3,7 +3,7 @@
 Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga bog'liq** · **bajarilmagan**
 
 > Fayl borligi o'zi bajarilganlik dalili emas. Har qator uchun test yoki amaliy tekshiruv ko'rsatilgan.
-> Testlar: `server/` da **122 ta** (`npm test`), `mobile/` da **44 ta** (`flutter test`).
+> Testlar: `server/` da **135 ta** (`npm test`), `mobile/` da **48 ta** (`flutter test`).
 >
 > **2026-09-21 yangilanishi.** Mustaqil review (`stride-code-review.md`) 12 ta topilma berdi.
 > Hammasi tuzatildi; tafsilot va dalil `docs/review-fixes.md` da. Quyidagi holatlar
@@ -18,7 +18,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F2.1 | Asl matn saqlanadi; obyekt uning parchasiga bog'lanadi | `raw_documents`, `origins.excerpt_start/end`, `import-service.ts` | `import.test.ts` (rawText tekshiriladi), `mcp.test.ts` (`get_action_sources` excerpt qaytaradi) | bajarilgan |
 | F2.2 | Vazifa bo'lmagan mazmun bilim sifatida qoladi | `knowledge_cards` + `knowledge_links` | `import.test.ts` (2 ta karta, amalga bog'langan) | bajarilgan |
 | F2.3 | Ajratilmagan/noaniq qismlar ko'rinadi | `domain/segments.ts` (deterministik), `import_review_screen.dart` | `test/unit/segments.test.ts` (4 test), `import.test.ts` (markdown importi) | bajarilgan |
-| F2.4 | Tekshirish va **tuzatishdan** keyin faollashtirish | `activateDecisions.editedActions` + `ImportReviewScreen` tahrir oynasi | `import-retry-edit.test.ts` (3 test): tuzatilgan qiymat qo'llanadi, noto'g'ri qiymat sessiyaga tushmaydi, noma'lum kalit rad etiladi | bajarilgan |
+| F2.4 | Tekshirish va **tuzatishdan** keyin faollashtirish | `activateDecisions.editedActions` + `ImportReviewScreen` tahrir oynasi | `import-retry-edit.test.ts` (3 test): tuzatilgan qiymat qo'llanadi, noto'g'ri qiymat sessiyaga tushmaydi, noma'lum kalit rad etiladi | **qisman** — nom/davomiylik/vaqt/hafta kunlari tuzatiladi; qadamlar va batafsil miqdor muharriri yo'q (`backlog.md` §B3) |
 | F2.7 | Yiqilgan importni ayni matn bilan qayta urinish | `import-service.ts` — hujjat dedupe'si va ishlov berish urinishi ajratildi | `import-retry-edit.test.ts` (2 test) | bajarilgan |
 | F2.8 | Amalning bosqichga bog'lanishi importda saqlanadi | `ai/schemas.ts` + `import-service.ts` | `import-phase.test.ts` (3 test), `import.test.ts` (2 test) | bajarilgan |
 | F2.5 | Takroriy import dublikat yaratmaydi | `raw_documents` content_hash + `findOverlappingPlans` | `import.test.ts` "takroriy import…" (ikkala daraja) | bajarilgan |
@@ -26,7 +26,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F3.1 | Mashq oqimi: yondashuvlar bo'yicha haqiqiy natija | `session_screen.dart::_ExerciseBody` | `local_db_test.dart` (qoralama sets bilan saqlanadi/tiklanadi) | bajarilgan |
 | F3.2 | Yarim sessiyani davom ettirish / qisman saqlash | `session_drafts` jadvali; `savePartial` tugmasi; `status='partial'` | `local_db_test.dart` "restart"; `sync.test.ts` statistika; `stats.test.ts` | bajarilgan |
 | F3.3 | Ovqat, uyqu, ma'naviy amal oqimlari | `_NutritionBody`, `_SleepBody`, `_SpiritualBody` | `flutter analyze` + qo'lda ko'rib chiqish; avtomatik UI testi faqat mashq oqimida | qisman |
-| F4.5 | Uzoq reja tahrirsiz davom etadi (aylanuvchi ufq) | `server/src/db/horizon.ts`; `/v1/today` va `/v1/occurrences` o'qishlariga ulangan | `horizon.test.ts` (4 test): 35 kundan keyin yangi sessiyalar, idempotentlik, tarix va ko'chirilgan sana saqlanishi | bajarilgan |
+| F4.5 | Uzoq reja tahrirsiz davom etadi (aylanuvchi ufq) | `horizon.ts` + `plans.generated_through` (qamrov sessiya sanalaridan mustaqil) + bo'shliqlarni ta'mirlash | `horizon.test.ts` (7 test): 35 kun, idempotentlik, ko'chirilgan sessiya, kelajakdagi `once` amal, bo'shliq, override va qaydlarning saqlanishi | bajarilgan |
 | F4.6 | Qoralama bosqich bajariladigan sessiya yaratmaydi | `domain/schedule.ts::phaseCovers` | `schedule.test.ts` (3 test) | bajarilgan |
 | F5.6 | Taklif doirasi (`today` / `future_occurrences` / `phase_rule`) haqiqiy semantika | `domain/occurrence-override.ts`, `proposal-service.ts` | `proposal-scope.test.ts` (4 test) | bajarilgan |
 | F3.4 | Uyqu yarim tundan o'tadi va bo'laklanadi | `domain/sleep.ts`, `sleep_segments` | `test/unit/dates.test.ts` (3 test), `sync.test.ts` "uyqu bo'laklari…" | bajarilgan |
@@ -63,7 +63,8 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F9.2b | Bir yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi | `dedupeByOccurrence` `summarize`/`weeklySeries` ichida | `stats.test.ts` "takrorlangan occurrenceKey bir marta hisoblanadi" | bajarilgan |
 | F9.4 | Bo'sh tarix uchun soxta grafik yo'q | `hasData=false` → `EmptyState` | `stats.test.ts` "bo'sh tarixda grafik nuqtalari yo'q" | bajarilgan |
 | F10.1 | AI kontekstini ko'rish/tuzatish | `GET/POST/PATCH /v1/ai/context/facts`; `AiContextScreen` | `ai.test.ts` "AI kontekstiga faqat ruxsat berilgan faktlar kiradi" | bajarilgan |
-| F10.2 | Ulashish ruxsatlari **barcha** AI yuborish yo'llarida | `ai/consent.ts` + `ai/context.ts`; chat, haftalik sharh va chat tarixi bitta filtrdan o'tadi | `ai-consent.test.ts` (6 test) — provayderga ketgan haqiqiy payload tekshiriladi; `ai.test.ts` (4 test) | bajarilgan |
+| F10.2 | Ulashish ruxsatlari **barcha** AI yuborish yo'llarida | `ai/consent.ts` + `ai/context.ts`; chat, haftalik sharh, reja snapshot'i, **bosqich nomlari**, rad etish qoidalari va chat tarixi bitta filtrdan o'tadi. Standart: `health_records` va `spiritual` **o'chiq** | `ai-consent.test.ts` (6), `consent-boundary.test.ts` (9), `ai.test.ts` (4) | bajarilgan |
+| F10.9 | Rad etilgan qaydlar yo'qolmaydi | Lokal `failed_records` jadvali + `FailedRecordsSheet` (qayta yuborish / boshqa sessiyaga bog'lash / o'chirish) | `local_db_test.dart` (2 test, restart bilan) | bajarilgan |
 | F10.3 | Manba/kelib chiqish **reja tahriridan keyin ham** ochiladi | `originId` snapshot modelida; versiyalar orasida ko'chadi; operatsiyalar o'zgartira olmaydi | `provenance.test.ts` (4 test): tahrir, rollback, AI taklifi, MCP | bajarilgan |
 | F10.4 | Eksport, o'chirish | `GET /v1/me/export`, `DELETE /v1/me` | Yo'llar mavjud; `security.test.ts` MCP tokeni ularga kira olmasligini tekshiradi. Mazmun to'g'riligi uchun avtomatik test yo'q | qisman |
 | F10.5 | Backup/restore oqimi | Eksport JSON + JSON import (`strideImportVersion`) | To'liq restore (qaydlar bilan) amalga oshirilmagan | qisman |

@@ -237,6 +237,25 @@ class SessionDraft {
       );
 }
 
+/// Server qabul qilmagan yozuv. Navbatdan chiqadi, lekin saqlanib qoladi.
+class FailedRecord {
+  FailedRecord({
+    required this.id,
+    required this.kind,
+    required this.payload,
+    required this.reason,
+    required this.failedAt,
+  });
+
+  final int id;
+  final String kind;
+  final Map<String, dynamic> payload;
+  final String reason;
+  final DateTime failedAt;
+
+  String get clientEventId => '${payload['clientEventId'] ?? ''}';
+}
+
 /// Serverga yuborilishi kutilayotgan yozuv.
 class OutboxItem {
   OutboxItem({
