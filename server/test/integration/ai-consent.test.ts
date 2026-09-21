@@ -31,6 +31,21 @@ async function setConsent(u: Awaited<ReturnType<typeof newUser>>, scope: string,
   await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope, granted } });
 }
 
+/**
+ * Namuna rejada mashq faqat Du/Chor/Ju kunlari. Testlar bugungi sessiyani yozgani uchun
+ * jadvalni kunlik qilamiz — aks holda natija kalendar kuniga bog'liq bo'lib qoladi.
+ */
+async function importWithDailyExercise(u: Awaited<ReturnType<typeof newUser>>) {
+  const { readFile } = await import('node:fs/promises');
+  const raw = await readFile(new URL('../../../samples/namuna-reja.json', import.meta.url), 'utf8');
+  const doc = JSON.parse(raw) as { actions: Array<Record<string, unknown>> };
+  const actions = doc.actions.map((a) =>
+    a.stableKey === 'ertalabki-kuch-mashqi'
+      ? { ...a, scheduleRule: { kind: 'daily', time: '07:00', windowMin: 60 } }
+      : a);
+  return importSampleJson(u, { actions });
+}
+
 async function recordFirstOccurrence(u: Awaited<ReturnType<typeof newUser>>, key: string) {
   const a = await testApp();
   const today = await a.inject({ method: 'GET', url: '/v1/today', headers: auth(u) });
@@ -47,7 +62,7 @@ describe('R2 — ulashish ruxsatlari barcha AI yuborish yo‘llarida', () => {
   it('health_records o‘chiq bo‘lsa mashq/uyqu statistikasi chatga kirmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    await importSampleJson(u);
+    await importWithDailyExercise(u);
     await setConsent(u, 'health_records', false);
     await recordFirstOccurrence(u, 'ertalabki-kuch-mashqi');
 
@@ -61,7 +76,7 @@ describe('R2 — ulashish ruxsatlari barcha AI yuborish yo‘llarida', () => {
   it('health_records yoqilsa mashq statistikasi kiradi', async () => {
     const a = await testApp();
     const u = await newUser();
-    await importSampleJson(u);
+    await importWithDailyExercise(u);
     await setConsent(u, 'health_records', true);
     await recordFirstOccurrence(u, 'ertalabki-kuch-mashqi');
 
@@ -97,7 +112,7 @@ describe('R2 — ulashish ruxsatlari barcha AI yuborish yo‘llarida', () => {
   it('haftalik sharh health_records o‘chiq bo‘lsa mashq kalitlarini yubormaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId } = await importSampleJson(u);
+    const { planId } = await importWithDailyExercise(u);
     await setConsent(u, 'health_records', false);
     await recordFirstOccurrence(u, 'ertalabki-kuch-mashqi');
 
@@ -109,7 +124,7 @@ describe('R2 — ulashish ruxsatlari barcha AI yuborish yo‘llarida', () => {
   it('foydalanuvchiga ko‘rsatiladigan statistika to‘liq qoladi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId } = await importSampleJson(u);
+    const { planId } = await importWithDailyExercise(u);
     await setConsent(u, 'health_records', false);
     await recordFirstOccurrence(u, 'ertalabki-kuch-mashqi');
 
