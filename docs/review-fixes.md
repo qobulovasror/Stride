@@ -188,3 +188,90 @@ taklif qabuli va rollbackda chaqirilardi; o'qish yo'llari ufqni uzaytirmasdi.
 
 **Qolgan cheklov.** Ufq o'qishda uzayadi, alohida fon jarayoni yo'q. Ilova uzoq vaqt
 ochilmasa, keyingi ochilishdagi birinchi `/v1/today` so'rovi biroz ko'proq ish qiladi.
+
+---
+
+## R8 · P1 — Serverdan o'chirilgan sessiya offline qaydlar navbatini to'sib qo'yadi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/offline-stale.test.ts` — reviewdagi ikki qurilma ssenariysi
+**haqiqiy DBda** yurgizildi (review uni faqat statik tahlilga asoslagan edi). Tuzatishdan oldin
+3 testdan 3 tasi yiqildi: sync `404` qaytarib butun tranzaksiyani rollback qilardi va
+batchdagi boshqa haqiqiy natija ham yo'qolardi.
+
+**Ildiz sabab.** Ikki alohida qaror birga xato berardi:
+1. `regenerateOccurrences` qaydsiz kelajak sessiyalarini **jismonan o'chirardi**;
+2. `/v1/records/sync` bitta noma'lum sessiya uchun butun so'rovni `throw` qilardi.
+
+**Qaror.**
+- Sessiya endi **arxivlanadi** (`archived_at`), o'chirilmaydi. Reja qayta hosil bo'lganda
+  o'sha kalit qaytsa, arxiv bekor qilinadi.
+- Sync **har yozuvni alohida** baholaydi: `applied` / `duplicates` / `rejected` / `conflicts`.
+  Bitta yaroqsiz yozuv qolganlarini to'smaydi.
+- Arxivlangan sessiyaga qayd kelsa, u **jim tashlanmaydi**: sessiya tiklanadi va
+  `has_conflict=true` bilan foydalanuvchiga ko'rinadigan to'qnashuvga aylanadi.
+- Boshqa hisobning sessiyasi ham faqat `rejected` bo'ladi — sabab umumiy
+  (`occurrence_not_found`), mavjudlik oshkor qilinmaydi.
+
+**Mobil tomoni.** `Repository.flush()` endi navbatdan faqat **hal bo'lgan** yozuvlarni
+o'chiradi (`applied` + `duplicates` + `rejected`) va rad etilganlar sonini
+`SyncStatus.rejected` orqali ko'rsatadi.
+
+**O'zgargan fayllar**
+- `server/src/db/plan-repo.ts` — o'chirish o'rniga arxivlash; qaytgan kalitda arxiv bekor.
+- `server/src/api/record-routes.ts` — per-item natija, arxivdan tiklash, `rejected` ro'yxati.
+- `server/src/db/stats-repo.ts`, `/v1/today`, `/v1/occurrences` — arxivlangan sessiyalar yashirin.
+- `mobile/lib/data/repository.dart` — qisman muvaffaqiyatni to'g'ri ishlaydi.
+- `server/test/integration/offline-stale.test.ts` (3 test), `mobile/test/local_db_test.dart` (1 test).
+
+**Test natijasi.** Server 3/3, mobil 1/1 o'tdi. Mavjud izolyatsiya testi yangi
+(qisman muvaffaqiyat) xulqqa moslandi va `stranger` uchun qayd yozilmasligi qo'shimcha tasdiqlandi.
+
+**Qolgan cheklov.** Ikki haqiqiy qurilma bilan emulatorda sinalmadi; ssenariy server
+darajasida ikki mijoz sifatida takrorlandi.
+
+---
+
+## R7 · P2 — Birinchi reja tahriridan so'ng amal kelib chiqishi yo'qoladi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/provenance.test.ts` — tuzatishdan oldin 4 testdan 3 tasi
+yiqildi: bitta maydon tahriridan keyin `origin_id` `null` bo'lardi va MCP `get_action_sources`
+kelib chiqishni topolmasdi.
+
+**Ildiz sabab.** `loadSnapshot` `origin_id` ni umuman o'qimasdi, `createVersion` esa
+yangi qatorlarga yozmasdi. Import faollashtirilgandan keyin bir martalik `UPDATE` bilan
+qo'yilardi va keyingi versiyalarga ko'chmasdi.
+
+**Qaror.** `originId` snapshot modelining bir qismi bo'ldi va versiyalar orasida ko'chadi.
+Operatsiyalar uni **o'zgartira olmaydi** (`update_action.fields` va `add_action.action`
+sxemalaridan chiqarilgan) — kelib chiqish AI yoki qo'lda tahrir bilan qayta yozilmaydi.
+
+**O'zgargan fayllar**
+- `server/src/domain/types.ts` — `originId` maydoni.
+- `server/src/domain/plan-ops.ts` — operatsiyalardan chiqarildi.
+- `server/src/db/plan-repo.ts` — o'qishda va yozishda ko'chadi.
+- `server/src/ai/import-service.ts` — origin endi yaratish paytida qo'yiladi.
+- `server/test/integration/provenance.test.ts` — yangi (4 test).
+
+**Test natijasi.** 4/4 o'tdi: tahrir, rollback, AI taklifi va MCP `get_action_sources`.
+
+---
+
+## Qo'shimcha topilma (reviewda yo'q) — qisman tahrir maydonlarni tozalab ketardi · **tuzatildi**
+
+R7 ustida ishlayotganda chiqdi. `update_action.fields` sxemasi `actionDefinitionInput.partial()`
+dan qurilgan edi. Zodda `.partial()` `.default()` ni olib tashlamaydi, shuning uchun parse
+natijasida **berilmagan** maydonlar ham default qiymat bilan paydo bo'lardi:
+`howSteps: []`, `trackedMetrics: []`, `whyIsAiGuess: false`, `lockedByUser: false`,
+`evidenceClaimIds: []`.
+
+Natijada faqat `durationMin` ni o'zgartirgan tahrir amalning **qadamlarini, o'lchovlarini va
+qulflangan bayrog'ini jimgina tozalab** ketardi.
+
+**Qaror.** Maydon sxemasi ikkiga ajratildi: `actionDefinitionInput` (yaratish — defaultlar
+o'rinli) va `actionPatchFields` (qisman tahrir — defaultsiz). `decideProposal` va
+`createProposal` endi operatsiyalarni **qayta validatsiya** qiladi, shuning uchun bazadagi
+eski yoki funksiya to'g'ridan-to'g'ri chaqirilgan holat ham himoyalangan.
+
+**Test.** `test/unit/plan-ops.test.ts` — 3 yangi test: `durationMin` tahriri `howSteps`,
+`trackedMetrics`, `minimalVariant`, `plannedQuantity` ni saqlaydi; `lockedByUser` tushib
+qolmaydi; `originId` operatsiya orqali o'zgarmaydi.

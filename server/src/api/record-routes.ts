@@ -130,11 +130,28 @@ export async function recordRoutes(app: FastifyInstance) {
     }).parse(req.body);
 
     return tx(async (c) => {
-      const applied: string[] = [], duplicates: string[] = [], conflicts: Array<{ occurrenceId: string; events: unknown[] }> = [];
+      const applied: string[] = [], duplicates: string[] = [];
+      const conflicts: Array<{ occurrenceId: string; events: unknown[] }> = [];
+      /** Bitta yaroqsiz yozuv butun navbatni to'smaydi — faqat o'zi rad etiladi. */
+      const rejected: Array<{ clientEventId: string; reason: string }> = [];
 
       for (const e of body.completions) {
-        const own = await c.query('select id from scheduled_occurrences where id=$1 and user_id=$2', [e.occurrenceId, p.userId]);
-        if (!own.rows[0]) throw err.notFound(`Sessiya ${e.occurrenceId}`);
+        const own = await c.query(
+          'select id, archived_at from scheduled_occurrences where id=$1 and user_id=$2',
+          [e.occurrenceId, p.userId],
+        );
+        if (!own.rows[0]) {
+          rejected.push({ clientEventId: e.clientEventId, reason: 'occurrence_not_found' });
+          continue;
+        }
+        if (own.rows[0].archived_at) {
+          // Sessiya reja o'zgarishi bilan arxivlangan edi, lekin qayd kelib tushdi.
+          // Qaydni jim tashlab bo'lmaydi: sessiyani tiklaymiz va to'qnashuv deb belgilaymiz.
+          await c.query(
+            `update scheduled_occurrences set archived_at = null, has_conflict = true, updated_at = now()
+              where id = $1`, [e.occurrenceId],
+          );
+        }
         const ins = await c.query(
           `insert into completion_events (user_id, occurrence_id, client_event_id, status, actual_payload, difficulty, note, recorded_at, device_id)
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
@@ -158,6 +175,13 @@ export async function recordRoutes(app: FastifyInstance) {
       }
 
       for (const m of body.measurements) {
+        if (m.occurrenceId) {
+          const own = await c.query('select 1 from scheduled_occurrences where id=$1 and user_id=$2', [m.occurrenceId, p.userId]);
+          if (!own.rows[0]) {
+            rejected.push({ clientEventId: m.clientEventId, reason: 'occurrence_not_found' });
+            continue;
+          }
+        }
         const ins = await c.query(
           `insert into measurements (user_id, occurrence_id, client_event_id, metric, value, unit, recorded_at, source)
            values ($1,$2,$3,$4,$5,$6,$7,'session') on conflict (user_id, client_event_id) do nothing returning id`,
@@ -180,7 +204,7 @@ export async function recordRoutes(app: FastifyInstance) {
         `insert into sync_state (user_id, last_push_at, server_data_as_of) values ($1, now(), now())
          on conflict (user_id) do update set last_push_at=now(), server_data_as_of=now()`, [p.userId],
       );
-      return { applied, duplicates, conflicts, serverDataAsOf: new Date().toISOString() };
+      return { applied, duplicates, conflicts, rejected, serverDataAsOf: new Date().toISOString() };
     });
   });
 

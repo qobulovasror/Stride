@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { actionDefinitionInput, phaseInput, scheduleRule, stableKey, type PlanSnapshot } from './types.js';
+import { actionDefinitionInput, actionPatchFields, phaseInput, scheduleRule, stableKey, type PlanSnapshot } from './types.js';
 import { err } from './errors.js';
 import { addDays, compareDate, isoWeekday, type IsoDate } from './dates.js';
 
@@ -8,11 +8,13 @@ export const planOp = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add_phase'), phase: phaseInput }),
   z.object({ op: z.literal('update_phase'), phaseKey: stableKey, fields: phaseInput.partial().omit({ stableKey: true }) }),
   z.object({ op: z.literal('remove_phase'), phaseKey: stableKey }),
-  z.object({ op: z.literal('add_action'), action: actionDefinitionInput }),
+  z.object({ op: z.literal('add_action'), action: actionDefinitionInput.omit({ originId: true }) }),
   z.object({
     op: z.literal('update_action'),
     stableKey,
-    fields: actionDefinitionInput.partial().omit({ stableKey: true }),
+    // Defaultsiz qisman sxema: faqat ataylab berilgan maydonlar o'zgaradi.
+    // `originId` tashqarida — kelib chiqishni AI ham, qo'lda tahrir ham o'zgartirmaydi.
+    fields: actionPatchFields,
   }),
   z.object({ op: z.literal('remove_action'), stableKey, reason: z.string().max(500).optional() }),
   z.object({ op: z.literal('set_schedule'), stableKey, scheduleRule }),

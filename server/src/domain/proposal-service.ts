@@ -47,7 +47,10 @@ export async function createProposal(db: Db, ctx: ProposalContext, input: Propos
   if (!plan.rows[0]) throw err.notFound('Reja');
 
   const author = AUTHOR_BY_ORIGIN[ctx.origin];
-  const { snapshot: after, warnings } = applyOps(before, input.ops, { author, dailyCapacityMin: ctx.dailyCapacityMin });
+  // Operatsiyalar shu yerda ham qayta tekshiriladi: funksiya to'g'ridan-to'g'ri
+  // chaqirilsa ham ruxsat etilmagan maydon (masalan `originId`) o'tib ketmaydi.
+  const ops = planOps.parse(input.ops);
+  const { snapshot: after, warnings } = applyOps(before, ops, { author, dailyCapacityMin: ctx.dailyCapacityMin });
   const diff = diffSnapshots(before, after);
   const today = todayIn(ctx.timezone);
   const effectiveFrom = normalizeEffectiveFrom(input.effectiveFrom, today);
@@ -60,7 +63,7 @@ export async function createProposal(db: Db, ctx: ProposalContext, input: Propos
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id, created_at`,
     [ctx.userId, input.planId, input.baseVersionId, ctx.origin, ctx.originClient ?? null, input.title, input.summary,
      input.rationale ?? null, input.assumptions, input.evidenceClaimIds, input.sourceIds, input.scope,
-     effectiveFrom, JSON.stringify(input.ops), stale ? 'stale' : 'pending', JSON.stringify(input.unverifiedClaims)],
+     effectiveFrom, JSON.stringify(ops), stale ? 'stale' : 'pending', JSON.stringify(input.unverifiedClaims)],
   );
   await audit(db, ctx.userId, ctx.origin === 'user' ? 'user' : ctx.origin === 'mcp' ? 'mcp' : 'ai_chat',
     'proposal.create', 'change_proposal', r.rows[0].id, { origin: ctx.origin, client: ctx.originClient });
@@ -135,7 +138,8 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
     }
 
     const before = await loadSnapshot(c, prop.plan_id, prop.base_version_id);
-    const ops = input.editedOps ?? (prop.ops as PlanOp[]);
+    // Bazadagi operatsiyalar ham qayta validatsiyadan o'tadi.
+    const ops = planOps.parse(input.editedOps ?? prop.ops);
     const author: OpAuthor = input.editedOps ? 'user' : AUTHOR_BY_ORIGIN[prop.origin as ProposalContext['origin']];
     const capacity = await dailyCapacity(c, ctx.userId);
     const { snapshot: after, warnings } = applyOps(before, ops, { author, dailyCapacityMin: capacity });

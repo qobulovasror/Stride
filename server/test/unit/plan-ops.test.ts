@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOps, detectConflicts, normalizeEffectiveFrom } from '../../src/domain/plan-ops.js';
+import { applyOps, detectConflicts, normalizeEffectiveFrom, planOps } from '../../src/domain/plan-ops.js';
 import type { PlanSnapshot } from '../../src/domain/types.js';
 
 const base: PlanSnapshot = {
@@ -73,5 +73,52 @@ describe('reja operatsiyalari', () => {
   it('kuchga kirish sanasi o‘tmishga tushmaydi', () => {
     expect(normalizeEffectiveFrom('2020-01-01', '2026-09-21')).toBe('2026-09-21');
     expect(normalizeEffectiveFrom('2026-10-01', '2026-09-21')).toBe('2026-10-01');
+  });
+});
+
+/** Qisman tahrir berilmagan maydonlarni tozalab ketmasligi kerak. */
+describe('update_action faqat berilgan maydonni o‘zgartiradi', () => {
+  const withSteps: PlanSnapshot = {
+    ...base,
+    actions: [{
+      ...base.actions[0]!,
+      howSteps: [{ text: 'Isinish', quantity: '3 daqiqa' }],
+      trackedMetrics: [{ key: 'reps', label: 'Takror', unit: 'marta', kind: 'number' }],
+      plannedQuantity: { minutes: 30 },
+      minimalVariant: 'Qisqa variant',
+    }],
+  };
+
+  it('durationMin tahriri howSteps va trackedMetrics ni saqlaydi', () => {
+    const parsed = planOps.parse([{ op: 'update_action', stableKey: 'mashq', fields: { durationMin: 10 } }]);
+    // Sxema yo'q maydonlarga default qo'ymasligi kerak.
+    expect(Object.keys((parsed[0] as { fields: Record<string, unknown> }).fields)).toEqual(['durationMin']);
+
+    const r = applyOps(withSteps, parsed, { author: 'user' });
+    const a = r.snapshot.actions.find((x) => x.stableKey === 'mashq')!;
+    expect(a.durationMin).toBe(10);
+    expect(a.howSteps).toHaveLength(1);
+    expect(a.trackedMetrics).toHaveLength(1);
+    expect(a.minimalVariant).toBe('Qisqa variant');
+    expect(a.plannedQuantity).toEqual({ minutes: 30 });
+  });
+
+  it('qulflangan bayroq tasodifan tushib qolmaydi', () => {
+    const locked: PlanSnapshot = { ...withSteps, actions: [{ ...withSteps.actions[0]!, lockedByUser: true }] };
+    const parsed = planOps.parse([{ op: 'update_action', stableKey: 'mashq', fields: { title: 'Yangi nom' } }]);
+    const r = applyOps(locked, parsed, { author: 'user' });
+    expect(r.snapshot.actions[0]!.lockedByUser).toBe(true);
+  });
+
+  it('originId operatsiya orqali o‘zgartirilmaydi', () => {
+    const withOrigin: PlanSnapshot = {
+      ...withSteps,
+      actions: [{ ...withSteps.actions[0]!, originId: '11111111-1111-1111-1111-111111111111' }],
+    };
+    const parsed = planOps.parse([
+      { op: 'update_action', stableKey: 'mashq', fields: { durationMin: 12, originId: null } },
+    ]);
+    const r = applyOps(withOrigin, parsed, { author: 'ai_chat' });
+    expect(r.snapshot.actions[0]!.originId).toBe('11111111-1111-1111-1111-111111111111');
   });
 });

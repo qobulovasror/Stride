@@ -23,7 +23,7 @@ export async function loadSnapshot(db: Db, planId: string, versionId: string): P
     `select a.stable_key, p.stable_key as phase_key, a.title, a.domain, a.purpose, a.why_for_you,
             a.why_is_ai_guess, a.how_steps, a.planned_quantity, a.duration_min, a.equipment, a.preparation,
             a.constraint_note, a.minimal_variant, a.tracked_metrics, a.schedule_rule, a.review_condition,
-            a.locked_by_user, a.evidence_claim_ids
+            a.locked_by_user, a.evidence_claim_ids, a.origin_id
      from action_definitions a left join phases p on p.id = a.phase_id
      where a.plan_version_id = $1 order by a.stable_key`, [versionId],
   );
@@ -47,6 +47,7 @@ export async function loadSnapshot(db: Db, planId: string, versionId: string): P
       minimalVariant: r.minimal_variant ?? undefined, trackedMetrics: r.tracked_metrics,
       scheduleRule: r.schedule_rule, reviewCondition: r.review_condition ?? undefined,
       lockedByUser: r.locked_by_user, evidenceClaimIds: r.evidence_claim_ids,
+      originId: r.origin_id ?? undefined,
     })),
   });
 }
@@ -89,14 +90,14 @@ export async function createVersion(c: PoolClient, a: CreateVersionArgs): Promis
       `insert into action_definitions
         (plan_version_id, user_id, phase_id, stable_key, title, domain, purpose, why_for_you, why_is_ai_guess,
          how_steps, planned_quantity, duration_min, equipment, preparation, constraint_note, minimal_variant,
-         tracked_metrics, schedule_rule, review_condition, locked_by_user, evidence_claim_ids)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+         tracked_metrics, schedule_rule, review_condition, locked_by_user, evidence_claim_ids, origin_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
       [versionId, a.userId, d.phaseKey ? phaseIds.get(d.phaseKey) ?? null : null, d.stableKey, d.title, d.domain,
        d.purpose ?? null, d.whyForYou ?? null, d.whyIsAiGuess, JSON.stringify(d.howSteps),
        d.plannedQuantity ? JSON.stringify(d.plannedQuantity) : null, d.durationMin ?? null, d.equipment ?? null,
        d.preparation ?? null, d.constraintNote ?? null, d.minimalVariant ?? null,
        JSON.stringify(d.trackedMetrics), JSON.stringify(d.scheduleRule), d.reviewCondition ?? null,
-       d.lockedByUser, d.evidenceClaimIds],
+       d.lockedByUser, d.evidenceClaimIds, d.originId ?? null],
     );
   }
   return versionId;
@@ -127,6 +128,7 @@ export async function regenerateOccurrences(
        on conflict (user_id, occurrence_key) do update
          set plan_version_id = excluded.plan_version_id,
              duration_min    = excluded.duration_min,
+             archived_at     = null,
              -- foydalanuvchi ko'chirgan sessiyaning sanasi/vaqti saqlanadi
              scheduled_time  = case when scheduled_occurrences.moved_count = 0
                                     then excluded.scheduled_time else scheduled_occurrences.scheduled_time end,
@@ -139,11 +141,13 @@ export async function regenerateOccurrences(
     else if (r.rowCount) updated++;
   }
 
-  // Rejadan chiqarilgan amallarning kelajakdagi, hali qayd yozilmagan sessiyalari olib tashlanadi.
+  // Rejadan chiqarilgan amallarning kelajakdagi, qaydsiz sessiyalari ARXIVLANADI
+  // (jismonan o'chirilmaydi): offline qurilma shu sessiyaga qayd yozgan bo'lishi mumkin.
   const del = await c.query(
-    `delete from scheduled_occurrences o
+    `update scheduled_occurrences o
+        set archived_at = now(), updated_at = now()
       where o.user_id = $1 and o.plan_id = $2
-        and o.scheduled_date >= $3 and o.status = 'planned'
+        and o.scheduled_date >= $3 and o.status = 'planned' and o.archived_at is null
         and not (o.occurrence_key = any($4::text[]))
         and not exists (select 1 from completion_events e where e.occurrence_id = o.id)`,
     [args.userId, args.planId, args.effectiveFrom, keys],

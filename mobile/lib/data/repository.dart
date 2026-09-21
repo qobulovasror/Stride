@@ -7,11 +7,20 @@ import 'local_db.dart';
 const _uuid = Uuid();
 
 class SyncStatus {
-  const SyncStatus({required this.pending, required this.online, this.lastSyncedAt, this.lastError});
+  const SyncStatus({
+    required this.pending,
+    required this.online,
+    this.lastSyncedAt,
+    this.lastError,
+    this.rejected = 0,
+  });
   final int pending;
   final bool online;
   final DateTime? lastSyncedAt;
   final String? lastError;
+
+  /// Server qabul qilmagan yozuvlar soni (masalan rejadan olib tashlangan sessiya).
+  final int rejected;
 }
 
 /// Offline-first repozitoriy: avval lokal SQLite, keyin server.
@@ -25,12 +34,15 @@ class Repository {
   bool _online = true;
   DateTime? _lastSyncedAt;
   String? _lastError;
+  int _rejected = 0;
 
   bool get isOnline => _online;
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
-  Future<SyncStatus> status() async =>
-      SyncStatus(pending: await db.outboxCount(), online: _online, lastSyncedAt: _lastSyncedAt, lastError: _lastError);
+  Future<SyncStatus> status() async => SyncStatus(
+        pending: await db.outboxCount(), online: _online,
+        lastSyncedAt: _lastSyncedAt, lastError: _lastError, rejected: _rejected,
+      );
 
   // ------------------------------------------------------------- bugun
 
@@ -130,14 +142,34 @@ class Repository {
     final measurements = items.where((i) => i.kind == 'measurement').toList();
     final sleeps = items.where((i) => i.kind == 'sleep').toList();
     try {
-      await api.post('/v1/records/sync', {
+      final res = await api.post('/v1/records/sync', {
         'completions': completions.map((e) => e.payload).toList(),
         'measurements': measurements.map((e) => e.payload).toList(),
         'sleepSegments': sleeps.map((e) => e.payload).toList(),
       });
-      await db.dropOutbox(items.map((e) => e.id).toList());
+      // Server yozuvlarni alohida-alohida baholaydi: bittasi rad etilsa ham
+      // qolganlari qabul qilinadi. Navbatdan faqat hal bo'lganlarini o'chiramiz.
+      final settled = <String>{
+        ...((res['applied'] as List?) ?? const []).map((e) => '$e'),
+        ...((res['duplicates'] as List?) ?? const []).map((e) => '$e'),
+      };
+      final rejectedIds = ((res['rejected'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => '${e['clientEventId']}')
+          .toSet();
+      settled.addAll(rejectedIds);
+      _rejected = rejectedIds.length;
+
+      final done = items
+          .where((i) => settled.contains('${i.payload['clientEventId']}'))
+          .map((e) => e.id)
+          .toList();
+      // Server hech narsa qaytarmasa (eski versiya) — eski xulq: hammasini tozalash.
+      await db.dropOutbox(done.isEmpty && settled.isEmpty ? items.map((e) => e.id).toList() : done);
       _online = true;
-      _lastError = null;
+      _lastError = rejectedIds.isEmpty
+          ? null
+          : '${rejectedIds.length} ta qayd qabul qilinmadi (sessiya rejadan olib tashlangan bo\u2018lishi mumkin)';
       _lastSyncedAt = DateTime.now();
       await db.set('last_sync', _lastSyncedAt!.toIso8601String());
     } on ApiException catch (e) {

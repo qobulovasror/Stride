@@ -260,6 +260,7 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
       .filter((a) => !include || include.includes(a.stableKey))
       .map((a) => actionDefinitionInput.parse({
         stableKey: a.stableKey, phaseKey: a.phaseKey ?? undefined, title: a.title, domain: a.domain,
+        originId,
         purpose: a.purpose ?? undefined, whyForYou: a.whyForYou ?? undefined,
         whyIsAiGuess: a.confidence !== 'from_text',
         howSteps: a.howSteps.map((h) => ({ text: h.text, quantity: h.quantity ?? undefined, note: h.note ?? undefined })),
@@ -280,7 +281,6 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
       reason: 'Importdan yaratildi', effectiveFrom: startOn, snapshot: { phases, actions },
     });
     await c.query('update plans set current_version_id=$2 where id=$1', [planId, versionId]);
-    await c.query('update action_definitions set origin_id=$2 where plan_version_id=$1', [versionId, originId]);
 
     for (const k of extraction.knowledge) {
       const card = await c.query(

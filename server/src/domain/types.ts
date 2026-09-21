@@ -72,28 +72,52 @@ export const plannedQuantity = z.object({
 }).strict().partial();
 export type PlannedQuantity = z.infer<typeof plannedQuantity>;
 
-export const actionDefinitionInput = z.object({
-  stableKey,
+/**
+ * Amal maydonlari — DEFAULT QIYMATSIZ.
+ * Qisman tahrir (`update_action.fields`) shu sxemadan quriladi: aks holda zod
+ * yo'q maydonlarga default qo'yib yuboradi va bitta maydon tahriri qolganlarini
+ * (masalan `howSteps`) jimgina tozalab ketadi.
+ */
+const actionFields = z.object({
   phaseKey: stableKey.optional(),
   title: z.string().min(1).max(200),
   domain: domainEnum,
   purpose: z.string().max(2000).optional(),
   whyForYou: z.string().max(2000).optional(),
-  whyIsAiGuess: z.boolean().default(false),
-  howSteps: z.array(howStep).default([]),
+  whyIsAiGuess: z.boolean(),
+  howSteps: z.array(howStep),
   plannedQuantity: plannedQuantity.optional(),
   durationMin: z.number().int().min(0).max(1440).optional(),
   equipment: z.string().max(500).optional(),
   preparation: z.string().max(1000).optional(),
   constraintNote: z.string().max(1000).optional(),
   minimalVariant: z.string().max(500).optional(),
-  trackedMetrics: z.array(trackedMetric).default([]),
+  trackedMetrics: z.array(trackedMetric),
   scheduleRule,
   reviewCondition: z.string().max(500).optional(),
+  lockedByUser: z.boolean(),
+  /**
+   * Amalning kelib chiqishi (import parchasi, suhbat, foydalanuvchi).
+   * Versiyalar orasida ko'chib yuradi; operatsiyalar orqali o'zgartirilmaydi.
+   */
+  originId: z.uuid().nullish(),
+  evidenceClaimIds: z.array(z.uuid()),
+});
+
+/** Yangi amal yaratishda ishlatiladigan sxema — bu yerda defaultlar o'rinli. */
+export const actionDefinitionInput = actionFields.extend({
+  stableKey,
+  whyIsAiGuess: z.boolean().default(false),
+  howSteps: z.array(howStep).default([]),
+  trackedMetrics: z.array(trackedMetric).default([]),
   lockedByUser: z.boolean().default(false),
-  originRef: z.string().max(200).optional(),
   evidenceClaimIds: z.array(z.uuid()).default([]),
 });
+
+/** `update_action` uchun: faqat berilgan maydonlar o'zgaradi, boshqasi tegilmaydi. */
+export const actionPatchFields = actionFields.partial().omit({ originId: true });
+export type ActionPatchFields = z.infer<typeof actionPatchFields>;
+
 export type ActionDefinitionInput = z.infer<typeof actionDefinitionInput>;
 
 export const phaseInput = z.object({

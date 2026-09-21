@@ -113,7 +113,12 @@ describe('offline sync va qaydlar', () => {
       method: 'POST', url: '/v1/records/sync', headers: auth(stranger),
       payload: { completions: [{ clientEventId: 'evt-stranger-001', occurrenceId: occ.id, status: 'done', recordedAt: new Date().toISOString() }] },
     });
-    expect(res.statusCode).toBe(404);
+    // R8 dan keyin: butun navbat yiqilmaydi, faqat shu yozuv rad etiladi.
+    expect(res.statusCode).toBe(200);
+    expect(res.json().applied).toEqual([]);
+    expect(res.json().rejected).toHaveLength(1);
+    const written = await pool.query('select count(*)::int as n from completion_events where user_id=$1', [stranger.userId]);
+    expect(written.rows[0].n).toBe(0);
   });
 
   it('hisoblar bir-birining rejasini ko‘rmaydi', async () => {

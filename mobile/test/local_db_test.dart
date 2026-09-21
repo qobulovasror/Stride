@@ -121,6 +121,45 @@ void main() {
     expect(await db.outboxCount(), 0);
   });
 
+  test('rad etilgan yozuv boshqa qaydlarni navbatda ushlab qolmaydi', () async {
+    // R8: server har yozuvni alohida baholaydi; bittasi rad etilsa ham
+    // qolganlari qabul qilinadi va navbat tozalanadi.
+    late Map<String, dynamic> lastBody;
+    final client = MockClient((req) async {
+      lastBody = jsonDecode(req.body) as Map<String, dynamic>;
+      final completions = (lastBody['completions'] as List).cast<Map<String, dynamic>>();
+      return http.Response(
+        jsonEncode({
+          'applied': completions.where((c) => c['occurrenceId'] != 'gone').map((c) => c['clientEventId']).toList(),
+          'duplicates': const [],
+          'rejected': completions
+              .where((c) => c['occurrenceId'] == 'gone')
+              .map((c) => {'clientEventId': c['clientEventId'], 'reason': 'occurrence_not_found'})
+              .toList(),
+          'conflicts': const [],
+        }),
+        200,
+      );
+    });
+    final repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+
+    await db.enqueue('completion', {
+      'clientEventId': 'evt-gone-0001', 'occurrenceId': 'gone', 'status': 'done',
+      'recordedAt': '2026-09-21T06:00:00.000Z',
+    });
+    await db.enqueue('completion', {
+      'clientEventId': 'evt-ok-000001', 'occurrenceId': 'live', 'status': 'done',
+      'recordedAt': '2026-09-21T06:05:00.000Z',
+    });
+
+    final status = await repo.flush();
+    expect((lastBody['completions'] as List), hasLength(2));
+    expect(status.pending, 0, reason: 'ikkala yozuv ham hal bo‘ldi');
+    expect(status.rejected, 1);
+    expect(status.lastError, contains('qabul qilinmadi'));
+  });
+
+
   test('chiqishda lokal ma’lumot tozalanadi', () async {
     await db.set('token', 'x');
     await db.cacheOccurrences([_occ('occ-1')], forDate: '2026-09-21');
