@@ -1,0 +1,284 @@
+import 'dart:convert';
+import 'package:uuid/uuid.dart';
+import '../domain/models.dart';
+import 'api_client.dart';
+import 'local_db.dart';
+
+const _uuid = Uuid();
+
+class SyncStatus {
+  const SyncStatus({required this.pending, required this.online, this.lastSyncedAt, this.lastError});
+  final int pending;
+  final bool online;
+  final DateTime? lastSyncedAt;
+  final String? lastError;
+}
+
+/// Offline-first repozitoriy: avval lokal SQLite, keyin server.
+/// Yozuvlar doim navbatga tushadi va `clientEventId` bilan idempotent yuboriladi.
+class Repository {
+  Repository({required this.api, required this.db});
+
+  final ApiClient api;
+  final LocalDb db;
+
+  bool _online = true;
+  DateTime? _lastSyncedAt;
+  String? _lastError;
+
+  bool get isOnline => _online;
+  DateTime? get lastSyncedAt => _lastSyncedAt;
+
+  Future<SyncStatus> status() async =>
+      SyncStatus(pending: await db.outboxCount(), online: _online, lastSyncedAt: _lastSyncedAt, lastError: _lastError);
+
+  // ------------------------------------------------------------- bugun
+
+  /// Avval keshdan qaytaradi, keyin serverdan yangilaydi. Internet yo'q bo'lsa kesh qoladi.
+  Future<List<ActionOccurrence>> today(String date, {bool refresh = true}) async {
+    if (refresh) {
+      try {
+        final r = await api.getJson('/v1/today', query: {'date': date});
+        final list = (r['occurrences'] as List)
+            .map((e) => ActionOccurrence.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        await db.cacheOccurrences(list, forDate: date);
+        _online = true;
+        _lastSyncedAt = DateTime.now();
+        await db.set('last_sync', _lastSyncedAt!.toIso8601String());
+      } on ApiException catch (e) {
+        _online = !e.isOffline;
+        _lastError = e.message;
+      }
+    }
+    return db.occurrencesFor(date);
+  }
+
+  Future<List<ActionOccurrence>> range(String from, String to) async {
+    try {
+      final r = await api.getJson('/v1/occurrences', query: {'from': from, 'to': to});
+      final list = (r['occurrences'] as List)
+          .map((e) => ActionOccurrence.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      await db.cacheOccurrences(list);
+      _online = true;
+    } on ApiException catch (e) {
+      _online = !e.isOffline;
+    }
+    return db.occurrencesBetween(from, to);
+  }
+
+  // ------------------------------------------------------------ qaydlar
+
+  /// Natijani lokal yozadi va navbatga qo'yadi. Qayta yuborish dublikat bermaydi.
+  Future<void> recordCompletion({
+    required String occurrenceId,
+    required String status,
+    Map<String, dynamic>? actualPayload,
+    int? difficulty,
+    String? note,
+  }) async {
+    final event = {
+      'clientEventId': 'evt-${_uuid.v4()}',
+      'occurrenceId': occurrenceId,
+      'status': status,
+      'actualPayload': ?actualPayload,
+      'difficulty': ?difficulty,
+      if (note != null && note.isNotEmpty) 'note': note,
+      'recordedAt': DateTime.now().toUtc().toIso8601String(),
+      'deviceId': await _deviceId(),
+    };
+    await db.markLocalStatus(occurrenceId, status, {
+      'status': status, 'actualPayload': actualPayload, 'difficulty': difficulty,
+      'note': note, 'recordedAt': event['recordedAt'], 'pending': true,
+    });
+    await db.enqueue('completion', event);
+    await db.dropDraft(occurrenceId);
+    await flush();
+  }
+
+  Future<void> recordMeasurement({
+    required String metric, required double value, required String unit, String? occurrenceId,
+  }) async {
+    await db.enqueue('measurement', {
+      'clientEventId': 'evt-${_uuid.v4()}', 'metric': metric, 'value': value, 'unit': unit,
+      'occurrenceId': ?occurrenceId,
+      'recordedAt': DateTime.now().toUtc().toIso8601String(),
+    });
+    await flush();
+  }
+
+  Future<void> recordSleep({
+    required DateTime startAt, required DateTime endAt, String kind = 'main', int? quality, String? note,
+  }) async {
+    await db.enqueue('sleep', {
+      'clientEventId': 'evt-${_uuid.v4()}',
+      'startAt': startAt.toUtc().toIso8601String(),
+      'endAt': endAt.toUtc().toIso8601String(),
+      'kind': kind,
+      'quality': ?quality,
+      if (note != null && note.isNotEmpty) 'note': note,
+    });
+    await flush();
+  }
+
+  /// Navbatni serverga yuboradi. Xato bo'lsa navbat saqlanadi.
+  Future<SyncStatus> flush() async {
+    final items = await db.pendingOutbox();
+    if (items.isEmpty) return status();
+    final completions = items.where((i) => i.kind == 'completion').toList();
+    final measurements = items.where((i) => i.kind == 'measurement').toList();
+    final sleeps = items.where((i) => i.kind == 'sleep').toList();
+    try {
+      await api.post('/v1/records/sync', {
+        'completions': completions.map((e) => e.payload).toList(),
+        'measurements': measurements.map((e) => e.payload).toList(),
+        'sleepSegments': sleeps.map((e) => e.payload).toList(),
+      });
+      await db.dropOutbox(items.map((e) => e.id).toList());
+      _online = true;
+      _lastError = null;
+      _lastSyncedAt = DateTime.now();
+      await db.set('last_sync', _lastSyncedAt!.toIso8601String());
+    } on ApiException catch (e) {
+      _online = !e.isOffline;
+      _lastError = e.message;
+      await db.markOutboxError(items.map((e) => e.id).toList(), e.message);
+    }
+    return status();
+  }
+
+  Future<String> _deviceId() async {
+    var id = await db.get('device_id');
+    if (id == null) {
+      id = _uuid.v4();
+      await db.set('device_id', id);
+    }
+    return id;
+  }
+
+  // -------------------------------------------------------------- reja
+
+  Future<List<PlanSummary>> plans() async {
+    try {
+      final r = await api.getJson('/v1/plans');
+      final raw = (r['plans'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      await db.cachePlans(raw);
+      _online = true;
+    } on ApiException catch (e) {
+      _online = !e.isOffline;
+    }
+    return db.cachedPlans();
+  }
+
+  Future<Map<String, dynamic>?> planDetail(String planId) async {
+    try {
+      final r = await api.getJson('/v1/plans/$planId');
+      await db.cachePlanSnapshot(planId, r);
+      _online = true;
+      return r;
+    } on ApiException catch (e) {
+      _online = !e.isOffline;
+      return db.cachedPlanSnapshot(planId);
+    }
+  }
+
+  Future<List<ChangeProposal>> proposals({String? status}) async {
+    try {
+      final r = await api.getJson('/v1/proposals', query: status == null ? null : {'status': status});
+      final raw = (r['proposals'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      await db.cacheProposals(raw);
+      _online = true;
+    } on ApiException catch (e) {
+      _online = !e.isOffline;
+    }
+    final all = await db.cachedProposals();
+    return status == null ? all : all.where((p) => p.status == status).toList();
+  }
+
+  Future<Map<String, dynamic>> proposalDetail(String id) => api.getJson('/v1/proposals/$id');
+
+  Future<Map<String, dynamic>> decideProposal(
+    String id, {
+    required bool accept,
+    String? declineReason,
+    String? declinePersistence,
+  }) =>
+      api.post('/v1/proposals/$id/decide', {
+        'decision': accept ? 'accept' : 'reject',
+        'declineReason': ?declineReason,
+        'declinePersistence': ?declinePersistence,
+      });
+
+  Future<Map<String, dynamic>> editPlan(String planId, List<Map<String, dynamic>> ops, String reason) =>
+      api.post('/v1/plans/$planId/edit', {'ops': ops, 'reason': reason});
+
+  Future<Map<String, dynamic>> previewEdit(String planId, List<Map<String, dynamic>> ops) =>
+      api.post('/v1/plans/$planId/preview', {'ops': ops});
+
+  Future<Map<String, dynamic>> planVersions(String planId) => api.getJson('/v1/plans/$planId/versions');
+
+  Future<Map<String, dynamic>> rollback(String planId, String versionId) =>
+      api.post('/v1/plans/$planId/rollback', {'versionId': versionId});
+
+  Future<Map<String, dynamic>> moveOccurrence(String occurrenceId, String toDate) =>
+      api.post('/v1/occurrences/$occurrenceId/move', {'toDate': toDate});
+
+  Future<Map<String, dynamic>> markRest(String occurrenceId) =>
+      api.post('/v1/occurrences/$occurrenceId/rest');
+
+  Future<Map<String, dynamic>> resolveConflict(String occurrenceId, String keepEventId) =>
+      api.post('/v1/records/resolve-conflict', {'occurrenceId': occurrenceId, 'keepEventId': keepEventId});
+
+  // ------------------------------------------------------------ import
+
+  Future<Map<String, dynamic>> startImport(String content, String mime, {String? label}) =>
+      api.post('/v1/imports', {'content': content, 'mime': mime, 'sourceLabel': ?label});
+
+  Future<Map<String, dynamic>> importDetail(String id) => api.getJson('/v1/imports/$id');
+
+  Future<Map<String, dynamic>> activateImport(String id, Map<String, dynamic> decisions) =>
+      api.post('/v1/imports/$id/activate', decisions);
+
+  // ---------------------------------------------------------------- AI
+
+  Future<Map<String, dynamic>> aiStatus() => api.getJson('/v1/ai/status');
+  Future<Map<String, dynamic>> chat(String message, {String? planId}) =>
+      api.post('/v1/ai/chat', {'message': message, 'planId': ?planId});
+  Future<Map<String, dynamic>> chatHistory() => api.getJson('/v1/ai/messages');
+  Future<Map<String, dynamic>> aiContext() => api.getJson('/v1/ai/context');
+  Future<Map<String, dynamic>> weeklyReview(String planId) => api.post('/v1/ai/review', {'planId': planId});
+
+  // -------------------------------------------------------- statistika
+
+  Future<Map<String, dynamic>> stats({String? from, String? to, String? planId}) => api.getJson(
+        '/v1/stats/summary',
+        query: {'from': ?from, 'to': ?to, 'planId': ?planId},
+      );
+
+  Future<Map<String, dynamic>> knowledge({String? query, String? actionKey}) => api.getJson(
+        '/v1/knowledge',
+        query: {if (query != null && query.isNotEmpty) 'q': query, 'actionKey': ?actionKey},
+      );
+
+  Future<Map<String, dynamic>> origin(String id) => api.getJson('/v1/origins/$id');
+  Future<Map<String, dynamic>> sources() => api.getJson('/v1/sources');
+  Future<Map<String, dynamic>> connections() => api.getJson('/v1/connections');
+  Future<void> revokeConnection(String id) => api.delete('/v1/connections/$id');
+  Future<Map<String, dynamic>> consents() => api.getJson('/v1/consents');
+  Future<void> setConsent(String scope, bool granted) => api.put('/v1/consents', {'scope': scope, 'granted': granted});
+  Future<Map<String, dynamic>> reminderSettings() => api.getJson('/v1/settings/reminders');
+  Future<void> saveReminder(Map<String, dynamic> body) => api.put('/v1/settings/reminders', body);
+  Future<Map<String, dynamic>> exportAll() => api.getJson('/v1/me/export');
+  Future<void> deleteAccount() => api.delete('/v1/me', {'confirm': 'DELETE'});
+  Future<Map<String, dynamic>> me() => api.getJson('/v1/me');
+
+  Future<Map<String, dynamic>> prayerTimes(String from, String to) =>
+      api.getJson('/v1/prayer/times', query: {'from': from, 'to': to});
+  Future<Map<String, dynamic>> createPrayerSchedule(Map<String, dynamic> body) =>
+      api.post('/v1/prayer/schedule', body);
+  Future<Map<String, dynamic>> savePrayerTimes(Map<String, dynamic> body) =>
+      api.post('/v1/prayer/times', body);
+
+  String encode(Object o) => const JsonEncoder.withIndent('  ').convert(o);
+}

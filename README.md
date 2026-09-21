@@ -1,0 +1,142 @@
+# Stride
+
+AI bilan tuzgan rejangizni tushunib bajarish, natijani ko'rish va keyingi bosqichni asosli tanlash uchun Android ilovasi.
+
+Yadro sikl: **maqsad → uzoq muddatli reja va bosqichlar → bugungi amal → qanday/nega/manba → haqiqiy natija → tahlil → AI taklifi → foydalanuvchi tasdig'i → yangi reja versiyasi.**
+
+> Holat: **review uchun ichki versiya.** Production-ready emas. Cheklovlar va tekshirilmagan holatlar `docs/review-handoff.md` da.
+
+## Tarkib
+
+| Papka | Nima |
+|---|---|
+| `server/` | TypeScript backend: REST API, MCP serveri, AI adapteri, domen qoidalari |
+| `mobile/` | Flutter ilovasi (Android birinchi), lokal SQLite |
+| `docs/` | Arxitektura, talablar matritsasi, review topshirig'i |
+| `samples/` | Litsenziyasi aniq namuna import fayllari (CC0-1.0, sun'iy ma'lumot) |
+
+## 1. Talablar
+
+| Vosita | Sinovda ishlatilgan versiya |
+|---|---|
+| Node.js | 24.14.1 |
+| npm | 11.17.0 |
+| Docker (PostgreSQL uchun) | 29.6.1 |
+| PostgreSQL | 18 (`postgres:18-alpine` konteyneri) |
+| Flutter | 3.41.9 (stable) |
+| Dart | 3.11.5 |
+| JDK | 17 |
+| Android SDK | compileSdk 36, minSdk 26 |
+
+## 2. Ma'lumotlar bazasi
+
+Lokal Postgres portni band qilmasligi uchun alohida konteyner ishlatiladi (port **55432**):
+
+```bash
+docker run -d --name stride-postgres \
+  -e POSTGRES_PASSWORD=stride -e POSTGRES_USER=stride -e POSTGRES_DB=stride \
+  -p 55432:5432 postgres:18-alpine
+
+# Testlar uchun alohida baza
+docker exec stride-postgres psql -U stride -d postgres -c 'create database stride_test'
+```
+
+Sizda allaqachon boshqa Postgres bo'lsa, `server/.env` dagi `DATABASE_URL` ni o'zgartiring.
+
+## 3. Backend
+
+```bash
+cd server
+cp .env.example .env          # kalitlarsiz namuna; DATABASE_URL ni tekshiring
+npm install
+npm run migrate               # SQL migratsiyalarni qo'llaydi
+npm start                     # http://localhost:8787
+```
+
+Tekshirish:
+
+```bash
+curl -s localhost:8787/health
+# {"ok":true,"env":"development","ai":{"provider":"mock","model":"rule-based-stub","isRealProvider":false}}
+```
+
+### AI provayderi
+
+Standart holat `AI_PROVIDER=mock` — tarmoqqa chiqmaydigan, qoidaga asoslangan o'rinbosar (demo va testlar uchun).
+Real provayderni yoqish:
+
+```bash
+# server/.env
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...        # faqat serverda; git ga tushmaydi
+AI_MODEL=claude-sonnet-5            # model konfiguratsiyadan olinadi, kodda qotirilmagan
+```
+
+Provayder almashtiriladigan: `server/src/ai/provider.ts` interfeysini bajaruvchi yangi klass qo'shib, `server/src/ai/index.ts` da ro'yxatga oling.
+
+## 4. Mobil ilova
+
+```bash
+cd mobile
+flutter pub get
+flutter run                                   # ulangan qurilma yoki emulatorda
+# yoki server manzilini kompilyatsiya vaqtida berish:
+flutter run --dart-define=STRIDE_API=http://192.168.1.10:8787
+```
+
+Server manzili ilova ichida ham o'zgartiriladi: **Bugun → profil belgisi → Server manzili**.
+
+- Android emulatori uchun: `http://10.0.2.2:8787`
+- Haqiqiy telefon uchun: kompyuteringizning LAN IP manzili, masalan `http://192.168.1.10:8787`
+
+### Android build
+
+```bash
+cd mobile
+flutter build apk --debug      # build/app/outputs/flutter-apk/app-debug.apk
+flutter build apk --release    # imzo konfiguratsiyasi qo'shilgandan keyin
+```
+
+## 5. Testlar
+
+```bash
+# Server: unit + integratsiya (Postgres kerak)
+cd server
+npm run typecheck
+npm test                       # 69 test
+npm run test:unit              # faqat domen qoidalari
+npm run test:integration       # DB/API/sync/MCP
+
+# Mobil
+cd ../mobile
+flutter analyze
+flutter test                   # 31 test (kontrast, lokal baza, UI oqimlari)
+```
+
+Testlar `stride_test` bazasidan foydalanadi va har yurishda uni tozalaydi.
+
+## 6. Tashqi AI yordamchisini ulash (MCP)
+
+Server haqiqiy MCP protokolini (Streamable HTTP) `POST /mcp` da beradi. Ulanish OAuth 2.1 + PKCE orqali:
+
+1. Mijoz `GET /.well-known/oauth-protected-resource` va `/.well-known/oauth-authorization-server` ni o'qiydi.
+2. `POST /oauth/register` — dinamik mijoz ro'yxati.
+3. `GET /oauth/authorize` — brauzerda rozilik sahifasi (kirish + ruxsatlar).
+4. `POST /oauth/token` — `code_verifier` bilan token.
+5. `POST /mcp` — `Authorization: Bearer <token>`.
+
+Vositalar: `get_plan`, `get_progress_summary`, `get_action_sources`, `propose_plan_import`, `propose_plan_patch`.
+
+Ulanishni bekor qilish: ilovada **Sozlamalar → AI yordamchisini ulash → Ulanishni bekor qilish**.
+
+## 7. Namuna ma'lumot
+
+`samples/namuna-reja.json` va `samples/namuna-reja.md` — CC0-1.0, sun'iy ma'lumot, maxfiy hech narsa yo'q.
+Ilovada: **Reja → Reja kiritish** → faylni joylashtiring → tekshiring → faollashtiring.
+
+## 8. Maxfiylik
+
+- AI provayder kalitlari faqat serverda; `.env.example` da namuna qiymatlar.
+- AIga faqat foydalanuvchi ruxsat bergan faktlar yuboriladi (`Sozlamalar → Ma'lumot ulashish`).
+- Eksport (`/v1/me/export`) shaxsiy ma'lumotni o'z ichiga oladi va buni ochiq ko'rsatadi.
+- Diagnostika loglarida so'rov tanasi va maxfiy maydonlar yozilmaydi.

@@ -1,0 +1,213 @@
+import 'dart:convert';
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart' as p;
+import '../domain/models.dart';
+
+/// Telefondagi SQLite. Serverdagi reja snapshot'i + offline navbat + sessiya qoralamalari.
+/// Server haqiqat manbai; bu yerda offline o'qish va yozish navbati saqlanadi.
+class LocalDb {
+  LocalDb._(this.db);
+  final Database db;
+
+  static Future<LocalDb> open({String? path}) async {
+    final dir = path ?? p.join(await getDatabasesPath(), 'stride.db');
+    final d = await openDatabase(
+      dir,
+      version: 1,
+      onConfigure: (db) => db.execute('pragma foreign_keys = on'),
+      onCreate: (db, _) async {
+        await db.execute('create table kv (k text primary key, v text not null)');
+        await db.execute('''
+          create table occurrences (
+            id text primary key, plan_id text not null, action_stable_key text not null,
+            scheduled_date text not null, scheduled_time text, duration_min integer,
+            status text not null, title text not null, domain text,
+            purpose text, why_for_you text, why_is_ai_guess integer default 0,
+            how_steps text, planned_quantity text, equipment text, preparation text,
+            constraint_note text, minimal_variant text, tracked_metrics text,
+            locked_by_user integer default 0, origin_id text,
+            is_rest integer default 0, has_conflict integer default 0,
+            moved_count integer default 0, events text)''');
+        await db.execute('create index occ_date on occurrences (scheduled_date)');
+        await db.execute('''
+          create table outbox (
+            id integer primary key autoincrement, kind text not null, payload text not null,
+            created_at text not null, attempts integer not null default 0, last_error text)''');
+        await db.execute('''
+          create table session_drafts (
+            occurrence_id text primary key, state text not null, updated_at text not null)''');
+        await db.execute('''
+          create table plans_cache (
+            id text primary key, title text not null, goal_title text, goal_status text,
+            version_no integer, priority integer, snapshot text)''');
+        await db.execute('''
+          create table proposals_cache (
+            id text primary key, plan_id text, title text, summary text, status text,
+            origin text, payload text, created_at text)''');
+      },
+    );
+    return LocalDb._(d);
+  }
+
+  // ---------------------------------------------------------------- kv
+
+  Future<String?> get(String key) async {
+    final r = await db.query('kv', where: 'k = ?', whereArgs: [key], limit: 1);
+    return r.isEmpty ? null : r.first['v'] as String;
+  }
+
+  Future<void> set(String key, String value) =>
+      db.insert('kv', {'k': key, 'v': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> remove(String key) => db.delete('kv', where: 'k = ?', whereArgs: [key]);
+
+  // -------------------------------------------------------- occurrences
+
+  Future<void> cacheOccurrences(List<ActionOccurrence> list, {String? forDate}) async {
+    await db.transaction((t) async {
+      if (forDate != null) {
+        await t.delete('occurrences', where: 'scheduled_date = ?', whereArgs: [forDate]);
+      }
+      for (final o in list) {
+        await t.insert('occurrences', o.toCache(), conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<List<ActionOccurrence>> occurrencesFor(String date) async {
+    final r = await db.query('occurrences', where: 'scheduled_date = ?', whereArgs: [date],
+        orderBy: 'scheduled_time is null, scheduled_time, title');
+    return r.map((e) => ActionOccurrence.fromCache(e)).toList();
+  }
+
+  Future<List<ActionOccurrence>> occurrencesBetween(String from, String to) async {
+    final r = await db.query('occurrences',
+        where: 'scheduled_date between ? and ?', whereArgs: [from, to], orderBy: 'scheduled_date');
+    return r.map((e) => ActionOccurrence.fromCache(e)).toList();
+  }
+
+  Future<void> markLocalStatus(String occurrenceId, String status, Map<String, dynamic> event) async {
+    final r = await db.query('occurrences', where: 'id = ?', whereArgs: [occurrenceId], limit: 1);
+    if (r.isEmpty) return;
+    final events = (jsonDecode(r.first['events'] as String? ?? '[]') as List).toList()..add(event);
+    await db.update('occurrences', {'status': status, 'events': jsonEncode(events)},
+        where: 'id = ?', whereArgs: [occurrenceId]);
+  }
+
+  // ------------------------------------------------------------ outbox
+
+  Future<int> enqueue(String kind, Map<String, dynamic> payload) => db.insert('outbox', {
+        'kind': kind, 'payload': jsonEncode(payload), 'created_at': DateTime.now().toIso8601String(),
+      });
+
+  Future<List<OutboxItem>> pendingOutbox({int limit = 100}) async {
+    final r = await db.query('outbox', orderBy: 'id', limit: limit);
+    return r
+        .map((e) => OutboxItem(
+              id: e['id'] as int, kind: e['kind'] as String,
+              payload: Map<String, dynamic>.from(jsonDecode(e['payload'] as String) as Map),
+              createdAt: DateTime.parse(e['created_at'] as String),
+              attempts: e['attempts'] as int? ?? 0, lastError: e['last_error'] as String?,
+            ))
+        .toList();
+  }
+
+  Future<int> outboxCount() async =>
+      Sqflite.firstIntValue(await db.rawQuery('select count(*) from outbox')) ?? 0;
+
+  Future<void> dropOutbox(List<int> ids) async {
+    if (ids.isEmpty) return;
+    await db.delete('outbox', where: 'id in (${List.filled(ids.length, '?').join(',')})', whereArgs: ids);
+  }
+
+  Future<void> markOutboxError(List<int> ids, String error) async {
+    for (final id in ids) {
+      await db.rawUpdate('update outbox set attempts = attempts + 1, last_error = ? where id = ?', [error, id]);
+    }
+  }
+
+  // --------------------------------------------------- session drafts
+
+  Future<void> saveDraft(SessionDraft d) => db.insert(
+        'session_drafts',
+        {'occurrence_id': d.occurrenceId, 'state': jsonEncode(d.toJson()), 'updated_at': DateTime.now().toIso8601String()},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<SessionDraft?> draft(String occurrenceId) async {
+    final r = await db.query('session_drafts', where: 'occurrence_id = ?', whereArgs: [occurrenceId], limit: 1);
+    if (r.isEmpty) return null;
+    return SessionDraft.fromJson(Map<String, dynamic>.from(jsonDecode(r.first['state'] as String) as Map));
+  }
+
+  Future<List<SessionDraft>> allDrafts() async {
+    final r = await db.query('session_drafts', orderBy: 'updated_at desc');
+    return r
+        .map((e) => SessionDraft.fromJson(Map<String, dynamic>.from(jsonDecode(e['state'] as String) as Map)))
+        .toList();
+  }
+
+  Future<void> dropDraft(String occurrenceId) =>
+      db.delete('session_drafts', where: 'occurrence_id = ?', whereArgs: [occurrenceId]);
+
+  // ------------------------------------------------------------ cache
+
+  Future<void> cachePlans(List<Map<String, dynamic>> plans) async {
+    await db.transaction((t) async {
+      await t.delete('plans_cache');
+      for (final pl in plans) {
+        await t.insert('plans_cache', {
+          'id': pl['id'], 'title': pl['title'], 'goal_title': pl['goal_title'],
+          'goal_status': pl['goal_status'], 'version_no': pl['version_no'],
+          'priority': pl['priority'], 'snapshot': jsonEncode(pl),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<List<PlanSummary>> cachedPlans() async {
+    final r = await db.query('plans_cache', orderBy: 'priority, title');
+    return r
+        .map((e) => PlanSummary.fromJson(Map<String, dynamic>.from(jsonDecode(e['snapshot'] as String) as Map)))
+        .toList();
+  }
+
+  Future<void> cachePlanSnapshot(String planId, Map<String, dynamic> snapshot) =>
+      set('plan_snapshot:$planId', jsonEncode(snapshot));
+
+  Future<Map<String, dynamic>?> cachedPlanSnapshot(String planId) async {
+    final raw = await get('plan_snapshot:$planId');
+    return raw == null ? null : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  Future<void> cacheProposals(List<Map<String, dynamic>> list) async {
+    await db.transaction((t) async {
+      await t.delete('proposals_cache');
+      for (final x in list) {
+        await t.insert('proposals_cache', {
+          'id': x['id'], 'plan_id': x['plan_id'], 'title': x['title'], 'summary': x['summary'],
+          'status': x['status'], 'origin': x['origin'], 'payload': jsonEncode(x),
+          'created_at': x['created_at']?.toString(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<List<ChangeProposal>> cachedProposals() async {
+    final r = await db.query('proposals_cache', orderBy: 'created_at desc');
+    return r
+        .map((e) => ChangeProposal.fromJson(Map<String, dynamic>.from(jsonDecode(e['payload'] as String) as Map)))
+        .toList();
+  }
+
+  /// Chiqishda yoki hisobni o'chirishda lokal ma'lumotni tozalash.
+  Future<void> wipe() async {
+    await db.transaction((t) async {
+      for (final table in ['occurrences', 'outbox', 'session_drafts', 'plans_cache', 'proposals_cache', 'kv']) {
+        await t.delete(table);
+      }
+    });
+  }
+
+  Future<void> close() => db.close();
+}

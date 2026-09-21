@@ -1,0 +1,185 @@
+/// O'zbekcha matnlar bir joyda. Keyingi lokalizatsiya uchun shu xarita
+/// `.arb` fayllariga ko'chiriladi; UI da matn qotirilmaydi.
+class S {
+  // Navigatsiya
+  static const today = 'Bugun';
+  static const plan = 'Reja';
+  static const ai = 'AI';
+  static const results = 'Natijalar';
+  static const settings = 'Sozlamalar';
+
+  // Umumiy
+  static const start = 'Boshlash';
+  static const continueAction = 'Davom ettirish';
+  static const save = 'Saqlash';
+  static const cancel = 'Bekor qilish';
+  static const close = 'Yopish';
+  static const back = 'Orqaga';
+  static const retry = 'Qayta urinish';
+  static const done = 'Bajarildi';
+  static const partial = 'Qisman bajarildi';
+  static const skipped = 'O‘tkazildi';
+  static const rest = 'Dam olish';
+  static const moved = 'Ko‘chirildi';
+  static const noRecord = 'Qayd yo‘q';
+  static const planned = 'Rejalangan';
+  static const loading = 'Yuklanmoqda…';
+  static const add = 'Qo‘shish';
+  static const edit = 'Tahrirlash';
+  static const delete = 'O‘chirish';
+  static const search = 'Qidirish';
+
+  // Bugun
+  static const nextAction = 'Navbatdagi amal';
+  static const laterToday = 'Keyin';
+  static const completedToday = 'Bugun bajarilgan';
+  static const adjustToday = 'Bugunni moslash';
+  static const noTimeToday = 'Vaqtim kam';
+  static const restToday = 'Bugun dam olaman';
+  static const backFromBreak = 'Tanaffusdan qaytdim';
+  static const nothingToday = 'Bugunga rejalangan amal yo‘q.';
+  static const howLabel = 'Qanday';
+  static const whyLabel = 'Nega';
+  static const sourceLabel = 'Manba';
+  static const quickRecord = 'Tez qayd';
+  static const minimalVariant = 'Yengilroq variant';
+  static const preparation = 'Tayyorgarlik';
+  static const constraintNote = 'Cheklov';
+  static const equipment = 'Jihoz';
+
+  // Sessiya
+  static const session = 'Bajarish';
+  static const plannedAmount = 'Rejada';
+  static const actualAmount = 'Haqiqiy';
+  static const setNo = 'Yondashuv';
+  static const addSet = 'Yondashuv qo‘shish';
+  static const restTimer = 'Dam taymeri';
+  static const finish = 'Yakunlash';
+  static const savePartial = 'Qisman saqlash';
+  static const difficulty = 'Qiyinlik';
+  static const note = 'Izoh';
+  static const resumeSession = 'Yarim qolgan sessiyani davom ettirish';
+
+  // Reja
+  static const activeGoal = 'Faol maqsad';
+  static const phases = 'Bosqichlar';
+  static const importPlan = 'Reja kiritish';
+  static const manualPlan = 'Qo‘lda yaratish';
+  static const knowledge = 'Bilimlar';
+  static const sources = 'Manbalar';
+  static const versions = 'Versiyalar';
+  static const rollback = 'Shu versiyaga qaytarish';
+  static const draftPhase = 'Qoralama';
+  static const confirmedPhase = 'Tasdiqlangan';
+  static const phaseReviewDue = 'Bu bosqich muddati tugagan — qayta ko‘rib chiqing. Yuklama avtomatik oshirilmadi.';
+
+  // Import
+  static const importTitle = 'Rejani kiritish';
+  static const importPaste = 'Matnni joylashtiring yoki JSON kiriting';
+  static const importExtracting = 'Ajratilmoqda…';
+  static const importReview = 'Tekshirish';
+  static const importActivate = 'Faollashtirish';
+  static const fromText = 'Matndan olindi';
+  static const aiGuess = 'AI taxmini';
+  static const unclear = 'Aniqlashtirish kerak';
+  static const unmappedSegments = 'Ajratilmagan parchalar';
+  static const keepAsKnowledge = 'Bilim sifatida saqlash';
+  static const linkToAction = 'Amalga bog‘lash';
+  static const ignoreSegment = 'Hisobga olmaslik';
+  static const duplicateImport = 'Bu matn avval import qilingan. Yangi reja yaratilmadi.';
+  static const overlapImport = 'Mavjud reja bilan ustma-ust tushadi. Dublikat o‘rniga bog‘lashni tanlang.';
+
+  // Taklif
+  static const proposals = 'Takliflar';
+  static const proposalReview = 'O‘zgarishni ko‘rib chiqish';
+  static const before = 'Oldin';
+  static const after = 'Keyin';
+  static const whyChange = 'Nega';
+  static const assumptions = 'Taxminlar';
+  static const effectiveFrom = 'Kuchga kirish sanasi';
+  static const accept = 'Qabul qilish';
+  static const reject = 'Qoldirish';
+  static const rejectOnce = 'Faqat bu safar';
+  static const rejectAlways = 'Yana tavsiya qilma';
+  static const staleProposal = 'Reja shu orada yangilangan. Bu taklif eskirgan va qo‘llanmaydi.';
+  static const unverifiedClaim = 'Tekshirilmagan da’vo';
+
+  // AI
+  static const aiChat = 'Suhbat';
+  static const aiContext = 'AI men haqimda nimalarni biladi?';
+  static const aiAsk = 'Savol yozing…';
+  static const aiUnavailable = 'AI hozir javob bermadi. Matningiz saqlandi.';
+  static const aiMock = 'Real AI provayderi sozlanmagan — javoblar o‘rinbosardan.';
+  static const aiFact = 'Tasdiqlangan';
+  static const aiInferred = 'AI taxmini';
+  static const shareWithAi = 'AIga yuborilsin';
+  static const weeklyReview = 'Haftalik sharh';
+
+  // Natijalar
+  static const coverage = 'Qayd qamrovi';
+  static const period = 'Davr';
+  static const unit = 'Birlik';
+  static const noDataYet = 'Hali yetarli qayd yo‘q. Grafik o‘rniga nima qayd qilish kerakligi ko‘rsatilgan.';
+  static const conflictRecords = 'Ikki xil qayd topildi';
+  static const chooseRecord = 'Qaysi biri to‘g‘ri?';
+
+  // Sozlamalar
+  static const connections = 'AI yordamchisini ulash';
+  static const revoke = 'Ulanishni bekor qilish';
+  static const consents = 'Ma’lumot ulashish';
+  static const reminders = 'Eslatmalar';
+  static const quietHours = 'Jim vaqtlar';
+  static const exportData = 'Ma’lumotni eksport qilish';
+  static const deleteAccount = 'Hisobni o‘chirish';
+  static const appearance = 'Ko‘rinish';
+  static const paletteGreen = 'Yashil';
+  static const paletteIndigo = 'Indigo';
+  static const paletteTerracotta = 'Terrakota';
+  static const themeSystem = 'Tizimga mos';
+  static const themeLight = 'Yorug‘';
+  static const themeDark = 'To‘q';
+  static const reduceMotion = 'Harakatni kamaytirish';
+  static const haptics = 'Vibratsiya';
+  static const serverAddress = 'Server manzili';
+  static const prayerSchedule = 'Namoz jadvali';
+
+  // Holatlar
+  static const offline = 'Internet yo‘q';
+  static const offlineHint = 'Saqlangan reja ishlaydi. Qaydlar navbatda turadi.';
+  static const pendingCount = 'Yuborilishi kutilayotgan qayd';
+  static const errorGeneric = 'Xatolik yuz berdi';
+  static const permissionDenied = 'Eslatmalarga ruxsat berilmagan';
+  static const permissionDeniedHint = 'Ilova ishlashda davom etadi. Ruxsatni tizim sozlamalaridan yoqishingiz mumkin.';
+  static const emptyPlan = 'Hali reja yo‘q';
+  static const emptyPlanHint = 'Rejani matndan kiritishingiz yoki qo‘lda yaratishingiz mumkin.';
+
+  // Kirish
+  static const signIn = 'Kirish';
+  static const signUp = 'Hisob yaratish';
+  static const signOut = 'Chiqish';
+  static const email = 'E-pochta';
+  static const password = 'Parol';
+  static const welcomeTitle = 'Rejangizni tushunib bajaring';
+  static const welcomeBody =
+      'Maqsad, bosqich va bugungi amal bir joyda. Har bir amal qanday bajarilishi, nega kerakligi va qayerdan kelgani saqlanadi.';
+  static const seeSample = 'Namunani ko‘rish';
+
+  static String statusLabel(String status) => switch (status) {
+        'done' => done,
+        'partial' => partial,
+        'skipped' => skipped,
+        'rest' => rest,
+        'moved' => moved,
+        'no_record' => noRecord,
+        _ => planned,
+      };
+
+  static String domainLabel(String domain) => switch (domain) {
+        'exercise' => 'Mashq',
+        'nutrition' => 'Ovqatlanish',
+        'sleep' => 'Uyqu',
+        'screen' => 'Ekran vaqti',
+        'spiritual' => 'Ma’naviy amal',
+        _ => 'Boshqa',
+      };
+}

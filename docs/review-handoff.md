@@ -1,0 +1,176 @@
+# Review topshirig'i
+
+Sana: 2026-09-21 · Branch: `main` · Holat: **review uchun ichki versiya, production-ready emas**
+
+---
+
+## 1. Nima qurildi
+
+Uchta hujjat (`mahsulot-rejasi.md`, `mobile-ux-rejasi.md`, `design-research.md`) asosida ishlaydigan
+Android ilovasi + TypeScript backend + MCP serveri. Yadro sikl to'liq ishlaydi:
+
+**reja importi → bugungi amal → qanday/nega/manba → bajarish va haqiqiy natija → statistika → AI taklifi → tasdiq → yangi reja versiyasi.**
+
+Uchala AI kirish yo'li V1 da mavjud:
+
+| Yo'l | Holat |
+|---|---|
+| Matn / Markdown / JSON importi | Ishlaydi (emulatorda oxirigacha yurgizildi) |
+| Ilova ichidagi AI chat | Ishlaydi; provayder adapteri orqali. Real kalit yo'q — mock bilan tekshirilgan |
+| MCP orqali tashqi AI | Ishlaydi; haqiqiy protokol mijozi bilan 9 ta test o'tgan |
+
+## 2. Muhim fayllar (reviewni shu tartibda boshlang)
+
+| # | Fayl | Nega muhim |
+|---|---|---|
+| 1 | `server/src/domain/proposal-service.ts` | **Yagona yozish yo'li.** Barcha reja o'zgarishi shu yerdan o'tadi: eskirgan versiya, atomarlik, rollback |
+| 2 | `server/src/domain/plan-ops.ts` | Operatsiya semantikasi, qulflangan amal, ma'naviy soha chegarasi, to'qnashuv aniqlash |
+| 3 | `server/src/domain/stats.ts` | Deterministik statistika; "ikki marta sanamaslik" qoidasi `bucketOf` da |
+| 4 | `server/src/db/plan-repo.ts` | Versiya yaratish va sessiyalarni qayta generatsiya (tarixga tegmaslik) |
+| 5 | `server/src/mcp/server.ts` | MCP vositalari, scope tekshiruvi, foydalanuvchini tokendan olish |
+| 6 | `server/src/api/oauth-routes.ts` | OAuth 2.1 + PKCE, rozilik sahifasi |
+| 7 | `server/src/ai/import-service.ts` + `server/src/domain/segments.ts` | Import quvuri; ajratilmagan parcha DETERMINISTIK hisoblanadi |
+| 8 | `server/migrations/001_core.sql` | To'liq sxema, izohlar bilan |
+| 9 | `mobile/lib/data/repository.ts`… `repository.dart` | Offline-first: kesh, outbox, idempotent yuborish |
+| 10 | `mobile/lib/ui/today/session_screen.dart` | Soha bo'yicha bajarish oqimlari, qoralama saqlash |
+| 11 | `mobile/lib/theme/tokens.dart` + `mobile/test/contrast_test.dart` | Dizayn tokenlari va WCAG tekshiruvi |
+
+## 3. Toza muhitdan ishga tushirish
+
+`README.md` da to'liq. Qisqacha:
+
+```bash
+docker run -d --name stride-postgres -e POSTGRES_PASSWORD=stride -e POSTGRES_USER=stride \
+  -e POSTGRES_DB=stride -p 55432:5432 postgres:18-alpine
+docker exec stride-postgres psql -U stride -d postgres -c 'create database stride_test'
+
+cd server && cp .env.example .env && npm install && npm run migrate && npm start
+
+cd ../mobile && flutter pub get && flutter run   # emulator uchun API: http://10.0.2.2:8787
+```
+
+## 4. Namoyish ssenariysi (10 daqiqa)
+
+1. **Hisob yaratish** — Welcome ekranida "Hisob yaratish", e-pochta + 8+ belgili parol.
+2. **Import** — Reja → Reja kiritish → Markdown → `samples/namuna-reja.md` matnini joylashtiring → Tekshirish.
+   - Ajratilgan amallar, ularning **asl matndagi parchasi**, cheklovlar va **bilim kartasi** ko'rinadi.
+   - Vazifaga aylanmagan paragraf "Bilimlar" ga tushadi — yo'qolmaydi.
+3. **Faollashtirish** → Bugun ekranida navbatdagi amal chiqadi.
+4. **Qanday · Nega · Manba** — Manba bo'limida import qilingan asl matn parchasi ko'rinadi.
+5. **Boshlash** → qiyinlik, izoh → **Yakunlash** yoki **Qisman saqlash**.
+6. **Natijalar** — holatlar (bajarildi / qisman / qaydsiz / dam), qayd qamrovi, haftalik ustunlar.
+7. **MCP** — `server/test/tools/mcp-smoke.ts` (quyida) haqiqiy protokol mijozi bilan ulanadi.
+8. **Sozlamalar** — AI yordamchisini ulash, ma'lumot ulashish, eslatmalar, eksport, hisobni o'chirish.
+
+JSON importi uchun `samples/namuna-reja.json` (5 amal, 2 bilim kartasi, namoz uchun `date_bound` amal).
+
+## 5. Test buyruqlari va natijalari
+
+```bash
+cd server && npm run typecheck && npm test
+# tsc --noEmit: xatosiz
+# vitest: 69 passed (5 unit fayl, 4 integratsiya fayl)
+
+cd ../mobile && flutter analyze && flutter test
+# analyze: No issues found
+# test: 31 passed (contrast 14, local_db 6, today_widget 11)
+```
+
+Eng muhim testlar qayerda:
+
+| Talab | Test |
+|---|---|
+| Import yo'qotishi/dublikati | `server/test/integration/import.test.ts` |
+| Stale proposal + bir vaqtda ikki tasdiq | `server/test/integration/proposal.test.ts` |
+| Rollbackdan keyin tarix | `server/test/integration/proposal.test.ts` |
+| Offline qayta yuborish, to'qnashuv, izolyatsiya | `server/test/integration/sync.test.ts` |
+| MCP protokol + OAuth + scope + bekor qilish | `server/test/integration/mcp.test.ts` |
+| AI xatosi, sxema buzilishi, statistikani AI o'zgartira olmasligi | `server/test/integration/ai.test.ts` |
+| Import ichidagi buyruq ruxsatga tegmasligi | `server/test/integration/import.test.ts` |
+| Restartdan keyin sessiya | `mobile/test/local_db_test.dart` |
+| Kontrast (3 palitra × 2 mavzu) | `mobile/test/contrast_test.dart` |
+| Katta shrift, tor/keng ekran, offline banner | `mobile/test/today_widget_test.dart` |
+
+## 6. Qurilmada tekshirilgan (emulator: Pixel_7, Android 16, API 36)
+
+`docs/screenshots/` da haqiqiy ekran suratlari:
+
+| Fayl | Nima ko'rsatadi |
+|---|---|
+| `01-welcome.png` | Birinchi ochish: qiymat + namunaviy kun |
+| `03-import-review.png` | Import tekshiruvi: ajratilgan amallar, "Matndan olindi" belgisi, asl parcha |
+| `04-import-unmapped.png` | Cheklovlar + bilim kartasi (vazifa bo'lmagan paragraf saqlangan) |
+| `05-today.png` | Bugun: vaqt → vazifa → Qanday/Nega/Manba → Boshlash |
+| `06-action-detail.png`, `07-source.png` | Uch qatlam; Manba ichida import qilingan asl matn |
+| `08-session.png` | Bajarish: qiyinlik, izoh, Yakunlash / Qisman saqlash / O'tkazildi |
+| `09-today-after.png` | Qayddan keyin "Bugun bajarilgan" guruhi |
+| `10-results.png` | Statistika: qamrov, holatlar, haftalik ustunlar |
+
+**Qurilmada tasdiqlangan:** import → reja → sessiya → qayd → statistika oqimi, ilovani qayta ochganda
+rejaning saqlanishi, edge-to-edge joylashuv, o'zbekcha matnlarning sig'ishi.
+
+### Qurilmada topilgan va tuzatilgan xato
+
+**Natijalar ekrani qayddan keyin avtomatik yangilanmasdi.** `IndexedStack` ichida ekran tirik
+qolgani uchun `statsProvider` eski qiymatni ko'rsatardi (server tomonida ma'lumot to'g'ri edi —
+tekshirildi). Tuzatildi: qayd, taklif qabuli, import faollashtirilishi va "Bugunni moslash"dan
+keyin `ref.invalidate(statsProvider)` chaqiriladi (`mobile/lib/ui/**`, 5 joy).
+
+## 7. Tekshirilmagan holatlar
+
+| Holat | Sabab |
+|---|---|
+| **Real AI provayderi bilan end-to-end** | API kalit yo'q. Adapter, sozlash yo'li va testlar tayyor; `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` + `AI_MODEL` kiritilsa ishlaydi. Mock bilan o'tgan testlar AI sifati dalili EMAS |
+| **Haqiqiy MCP mijozi (ChatGPT/Codex)** | Mijoz hisobiga kirish yo'q. SDK mijozi bilan to'liq oqim tekshirilgan |
+| **Bildirishnomalar** | Emulatorda ruxsat oqimi va jadval yurgizilmadi. `applyQuietHours` sof funksiya, qolgani qurilma sinovini kutadi |
+| **Qayta ishga tushirishdan keyin eslatmalar** | BOOT_COMPLETED receiver manifestda; sinalmagan |
+| **TalkBack tartibi** | `Semantics` yorliqlari qo'yilgan; skrinreader bilan yurilmagan |
+| **Haqiqiy telefon** | Faqat emulator |
+| **Release APK va imzo** | Faqat `--debug`. Release uchun signing config kerak |
+| **Eksport/o'chirish oqimi UI da** | Server yo'llari bor, UI bor; avtomatik test yo'q |
+| **Ovqat/uyqu/ma'naviy sessiya oqimlari** | Kod bor va kompilyatsiya qilinadi; avtomatik test faqat mashq oqimida |
+
+## 8. Ochiq risklar va cheklovlar
+
+1. **Mock ajratgich sifati past.** `AI_PROVIDER=mock` bo'lganda import qoidaga asoslangan
+   parser bilan bajariladi va amal nomlariga ortiqcha so'zlar (hafta kunlari, davomiylik) qo'shilib qoladi
+   — ekran suratlarida ko'rinadi. Real provayder bilan bu boshqacha bo'ladi; mock faqat
+   quvurning ishlashini ko'rsatadi.
+2. **Restore oqimi to'liq emas.** Eksport JSON butun ma'lumotni beradi, lekin import faqat
+   reja qismini qayta yaratadi; bajarish qaydlarini qaytarish yo'li yo'q.
+3. **Bir foydalanuvchida bir nechta faol reja** qo'llab-quvvatlanadi, lekin Natijalar ekrani
+   hozircha birinchi rejani ko'rsatadi — reja tanlash UI si yo'q.
+4. **Bilim kartalari qidiruvi** `ilike` bilan; katta hajmda indeks kerak bo'ladi.
+5. **`regenerateOccurrences` gorizonti 28 kun.** Undan uzoq kelajakdagi sessiyalar reja
+   ochilganda emas, keyingi qayta generatsiyada paydo bo'ladi.
+6. **Rate limit umumiy** (300 so'rov/daqiqa), foydalanuvchi bo'yicha emas.
+7. **NDK versiyasi qotirilgan** (`27.1.12297006`), chunki standart qiymat 2.4 GB yuklab olishni
+   talab qildi va bu muhitda tugamadi. Loyihada native kod yo'q; boshqa muhitda bu qatorni olib tashlash mumkin.
+8. **`path_provider` olib tashlandi** — uning Android implementatsiyasi `jni` paketini tortadi va
+   u NDK/CMake bilan qurilmadi. Ishlatilmayotgan edi.
+
+## 9. Keyingi qadam (tavsiya etilgan tartib)
+
+1. `ANTHROPIC_API_KEY` qo'shib, import/chat/sharhni real provayder bilan yurgizish; prompt sifatini baholash.
+2. Haqiqiy telefonda bildirishnomalar, jim vaqtlar, qayta ishga tushirish va batareya rejimi sinovi.
+3. TalkBack bilan Bugun → Bajarish → Natijalar oqimini o'tish.
+4. Natijalarda reja tanlash va davr tanlash UI si.
+5. Restore oqimini to'ldirish (qaydlarni ham qaytarish).
+6. Release signing config va `flutter build apk --release`.
+7. Ovqat/uyqu/ma'naviy oqimlar uchun widget testlari.
+
+## 10. Build artefakti
+
+```
+mobile/build/app/outputs/flutter-apk/app-debug.apk
+```
+
+`adb install -r mobile/build/app/outputs/flutter-apk/app-debug.apk`
+
+## 11. Commitlar
+
+```bash
+git log --oneline
+```
+
+Har bosqich alohida commitda: domen + server skeleti, testlar, mobil ilova, hujjatlar.

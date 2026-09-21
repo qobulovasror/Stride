@@ -16,3 +16,6 @@ mobile/windows/
 mobile/web/
 **/*.iml
 .idea/
+
+# Flutter build artefakti (katta)
+mobile/build/
