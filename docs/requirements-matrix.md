@@ -66,7 +66,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 |---|---|---|---|
 | P13-1 | Import maqsad, amallar, cheklovlar, manbalar, tekshiruv nuqtalarini yo'qotmaydi; ajratilmagan matn ko'rinadi | `import.test.ts` (2 test), `segments.test.ts` | bajarilgan |
 | P13-2 | Bir xil import/so'rov rejani ikki marta yaratmaydi | `import.test.ts`, `sync.test.ts` | bajarilgan |
-| P13-3 | Har amal ichidan qanday/nega/kelib chiqishi ochiladi | `ActionDetailScreen` + `GET /v1/origins/:id`; `today_widget_test.dart` (havola ko'rinadi) | bajarilgan |
+| P13-3 | Har amal ichidan qanday/nega/kelib chiqishi ochiladi | `ActionDetailScreen` + `GET /v1/origins/:id`; qurilma: `06-action-detail.png`, `07-source.png` (asl matn parchasi ko'rinadi) | bajarilgan |
 | P13-4 | Yillik reja saqlanadi; qoralama va faol sessiyalar farqlanadi | `phases.horizon/status`; `import.test.ts` | bajarilgan |
 | P13-5 | Ichki AI ham, MCP mijozi ham bitta rejani o'qiydi va izohli taklif beradi | `ai.test.ts` + `mcp.test.ts` (ikkalasi ham `change_proposals` ga yozadi) | bajarilgan |
 | P13-6 | Rad → o'zgarmaydi; qabul → yangi versiya; qaytarish tarixni o'chirmaydi | `proposal.test.ts` (3 test) | bajarilgan |
@@ -93,12 +93,12 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 
 | ID | Talab | Dalil | Holat |
 |---|---|---|---|
-| U12-1 | Foydalanuvchi bugungi ishni izohsiz topib boshlay oladi | `today_widget_test.dart` "navbatdagi amal nomi, vaqti va boshlash tugmasi" | bajarilgan |
+| U12-1 | Foydalanuvchi bugungi ishni izohsiz topib boshlay oladi | `today_widget_test.dart` + qurilma: `05-today.png` | bajarilgan |
 | U12-2 | Yo'riqnoma/manbaga kirib qaytganda sessiya joyi yo'qolmaydi | Sessiya alohida ekranda + `session_drafts`; `local_db_test.dart`. Qurilmada tekshirilmagan | qisman |
 | U12-3 | Yarim mashg'ulotni to'liq bajarilgan deb ko'rsatmasdan saqlash | `savePartial` → `status='partial'`; `stats.test.ts` | bajarilgan |
 | U12-4 | Reja va haqiqiy takrorlar farqi tushunarli | `_ExerciseCard` "Rejada" / "Haqiqiy"; qaydni tuzatish `ActionDetailScreen` dan | bajarilgan |
 | U12-5 | AI nimani va qaysi davrga o'zgartirayotgani tushunarli | `ProposalScreen` oldin/keyin + doira + kuchga kirish sanasi | bajarilgan |
-| U12-6 | Importdagi tushuntirish yo'qolmagani aniqlanadi | `ImportReviewScreen` ajratilmagan parchalar bo'limi | bajarilgan |
+| U12-6 | Importdagi tushuntirish yo'qolmagani aniqlanadi | `ImportReviewScreen`; qurilma: `04-import-unmapped.png` (paragraf bilim kartasiga tushdi) | bajarilgan |
 | U12-7 | Katta shrift va tor ekranda matn kesilmaydi; TalkBack tartibi mantiqli | `today_widget_test.dart` (320 dp × 2.0 shrift, 480 dp); `Semantics` yorliqlari. **TalkBack qurilmada tekshirilmagan** | qisman |
 | U12-8 | Internetsiz qayd saqlanadi, qayta ulanishda takrorlanmaydi | `local_db_test.dart`, `sync.test.ts` | bajarilgan |
 | U12-9 | Bildirishnoma tegishli amalni ochadi; ruxsat rad etilsa ish to'xtamaydi | `reminders.dart` + `RemindersScreen` ruxsat holati. **Qurilmada tekshirilmagan** | qisman |
@@ -118,7 +118,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | D-8 | Kontrast: matn ≥ 4.5:1, matnsiz ≥ 3:1 | `mobile/test/contrast_test.dart` — 3 palitra × 2 mavzu × 12 juft | bajarilgan |
 | D-9 | Yashil qiymatlar hujjatdagi hex bilan aynan | `contrast_test.dart` "yashil palitra hujjatdagi qiymatlarga mos" | bajarilgan |
 | D-10 | Indigo/terrakota qiymatlari hujjatda yo'q edi — bu yerda tanlandi va kontrast bilan tekshirildi | `tokens.dart` izohi + `contrast_test.dart` | bajarilgan |
-| D-11 | Emulator/qurilmada vizual QA | Quyida "Tekshirilmagan" bo'limiga qarang | **bajarilmagan** |
+| D-11 | Emulator/qurilmada vizual QA | `docs/screenshots/*.png` — Pixel_7 / Android 16 (API 36) da olingan 8 ta haqiqiy ekran surati; to'liq oqim yurgizildi | qisman — katta shrift, to'q mavzu va TalkBack ekranda sinalmadi |
 
 ## F. Tashqi shartga bog'liq
 

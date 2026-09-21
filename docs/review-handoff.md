@@ -107,14 +107,25 @@ Eng muhim testlar qayerda:
 | `10-results.png` | Statistika: qamrov, holatlar, haftalik ustunlar |
 
 **Qurilmada tasdiqlangan:** import → reja → sessiya → qayd → statistika oqimi, ilovani qayta ochganda
-rejaning saqlanishi, edge-to-edge joylashuv, o'zbekcha matnlarning sig'ishi.
+rejaning saqlanishi, edge-to-edge joylashuv, o'zbekcha matnlarning sig'ishi, Predictive Back.
 
 ### Qurilmada topilgan va tuzatilgan xato
 
 **Natijalar ekrani qayddan keyin avtomatik yangilanmasdi.** `IndexedStack` ichida ekran tirik
-qolgani uchun `statsProvider` eski qiymatni ko'rsatardi (server tomonida ma'lumot to'g'ri edi —
-tekshirildi). Tuzatildi: qayd, taklif qabuli, import faollashtirilishi va "Bugunni moslash"dan
-keyin `ref.invalidate(statsProvider)` chaqiriladi (`mobile/lib/ui/**`, 5 joy).
+qolgani uchun `statsProvider` eski qiymatni ko'rsatardi. Root-cause qurilmada tasdiqlandi:
+
+- UI "3 Rejalangan" ko'rsatdi (`10-results.png` dan oldingi holat),
+- bazada esa holat to'g'ri edi (`select status … from scheduled_occurrences` → `done`),
+- pastga tortib yangilagandan keyin UI to'g'ri sonlarni ko'rsatdi: "1 Bajarildi, 2 Rejalangan,
+  qamrov 100% (1/1)" (`10-results.png`).
+
+Tuzatildi: qayd, taklif qabuli, import faollashtirilishi, to'qnashuv hal qilinishi va
+"Bugunni moslash"dan keyin `ref.invalidate(statsProvider)` chaqiriladi (`mobile/lib/ui/**`, 5 joy).
+
+**Tuzatishdan keyingi qurilma sinovi yakunlanmadi:** emulatorning `system_server` jarayoni ikki
+marta ANR bo'lib qayta ishga tushdi va `adb input` buyruqlari uzildi. Tuzatish `flutter analyze`
+va 31 ta testdan o'tdi, lekin ekranda qayta yurgizilmadi. Reviewda shu qadamni takrorlash kerak:
+Natijalar → Bugun → qayd → Natijalar (pastga tortmasdan sonlar yangilanishi kerak).
 
 ## 7. Tekshirilmagan holatlar
 
@@ -125,7 +136,9 @@ keyin `ref.invalidate(statsProvider)` chaqiriladi (`mobile/lib/ui/**`, 5 joy).
 | **Bildirishnomalar** | Emulatorda ruxsat oqimi va jadval yurgizilmadi. `applyQuietHours` sof funksiya, qolgani qurilma sinovini kutadi |
 | **Qayta ishga tushirishdan keyin eslatmalar** | BOOT_COMPLETED receiver manifestda; sinalmagan |
 | **TalkBack tartibi** | `Semantics` yorliqlari qo'yilgan; skrinreader bilan yurilmagan |
-| **Haqiqiy telefon** | Faqat emulator |
+| **Haqiqiy telefon** | Faqat emulator (Pixel_7, API 36) |
+| **statsProvider invalidatsiyasi tuzatilgandan keyingi qurilma sinovi** | Emulator ANR bo'ldi; yuqoriga qarang |
+| **To'q mavzu va katta shriftda qurilma sinovi** | Widget testlarida qoplangan, ekranda emas |
 | **Release APK va imzo** | Faqat `--debug`. Release uchun signing config kerak |
 | **Eksport/o'chirish oqimi UI da** | Server yo'llari bor, UI bor; avtomatik test yo'q |
 | **Ovqat/uyqu/ma'naviy sessiya oqimlari** | Kod bor va kompilyatsiya qilinadi; avtomatik test faqat mashq oqimida |
