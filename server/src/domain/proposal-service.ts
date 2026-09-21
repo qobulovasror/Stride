@@ -227,9 +227,20 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
   }).then(async (out) => {
     // Tranzaksiyadan TASHQARIDA: boshqa kutayotgan takliflarni eskirgan deb belgilash.
     // Ichkarida qilinsa, bir vaqtda kelgan ikki tasdiq o'zaro deadlock beradi.
-    if (out.status === 'accepted') {
+    //
+    // Faqat reja VERSIYASI o'zgargan bo'lsa va faqat bazasi endi joriy versiyaga
+    // mos kelmaydigan takliflar eskiradi:
+    // - bir kunlik chetlanish (`occurrence_override`) versiyani o'zgartirmaydi,
+    //   shuning uchun boshqa takliflarga umuman tegmaydi;
+    // - qabul qilingandan keyin YANGI versiyaga asoslanib yaratilgan taklif ham
+    //   xato eskirtirilmaydi.
+    if (out.status === 'accepted' && out.appliedAs === 'plan_version') {
       await pool.query(
-        `update change_proposals set status='stale' where plan_id=$1 and status='pending' and id <> $2`,
+        `update change_proposals cp set status='stale'
+           from plans pl
+          where cp.plan_id = $1 and cp.id <> $2 and cp.status = 'pending'
+            and pl.id = cp.plan_id
+            and pl.current_version_id is distinct from cp.base_version_id`,
         [out.planId, out.proposalId],
       ).catch(() => {});
     }

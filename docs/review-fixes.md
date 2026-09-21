@@ -516,3 +516,50 @@ qolardi. 2 ta regression test yiqildi.
 **Qolgan cheklov (ochiq yozaman).** Hech qanday amal biriktirilmagan bosqich (0 ta amal)
 saqlanadi — uning nomidan sohani aniqlab bo'lmaydi, lekin nazariy jihatdan nom o'zi
 mazmun oshkor qilishi mumkin. Bu holat hozircha filtrlanmaydi.
+
+## S4 · P1 — Bitta sessiyani uzoqqa ko'chirish ufqni to'xtatardi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/horizon.test.ts` ga 3 ta test qo'shildi. Ko'chirish
+ssenariysi yiqildi: `nonushta` sessiyasi +71 kunga ko'chirilgach, `max(scheduled_date)`
+undan olingani uchun `ensureHorizonForPlan` `skipped=true` qaytardi va kundalik amallar
+yaratilmadi.
+
+**Ildiz sabab.** Ufq qamrovi **sessiya sanalaridan** hisoblanardi. Foydalanuvchi harakati
+(ko'chirish) va reja mazmuni (kelajakdagi `once` amal) qamrov o'lchovini buzardi.
+
+**Qaror — qamrov sessiya sanalaridan ajratildi:**
+- Migratsiya `005`: `plans.generated_through date`. `regenerateOccurrences` uni har
+  generatsiyadan keyin oldinga suradi.
+- `ensureHorizonForPlan` shu markerdan boshlaydi, `scheduled_date` dan emas.
+- **Ta'mirlash yo'li:** qamrov ichida sessiyalar yetishmasa (tashqaridan o'chirilgan yoki
+  eski bo'shliq), `max(original_date)` bo'yicha aniqlanadi va idempotent to'ldiriladi.
+  `original_date` ishlatiladi — ko'chirish bu hisobni siljitmaydi.
+
+**Test natijasi.** 7/7 o'tdi: ko'chirilgan sessiya (+71 kun) ufqni bloklamaydi va o'z
+sanasida qoladi; kelajakdagi `once` amal bloklamaydi; bo'shliq to'ldiriladi; bir kunlik
+chetlanish (override) va qaydlar saqlanadi; takroriy chaqiruv dublikat bermaydi.
+
+**Qolgan cheklov.** Sana-bog'liq (`date_bound`) amallar uchun sessiyalar faqat namoz
+jadvali kiritilgan kunlarda yaratiladi — bu ataylab; jadval keyinroq qo'shilsa,
+ta'mirlash yo'li ularni keyingi generatsiyada to'ldiradi.
+
+## S5 · P2 — Bir kunlik tuzatish boshqa takliflarni eskirtirardi · **tuzatildi**
+
+**Tasdiqlash.** `proposal-scope.test.ts` ga 2 ta test. Birinchisi yiqildi: `today`
+doirasidagi taklif qabul qilingach (reja versiyasi o'zgarmasa ham) boshqa kutayotgan
+taklif `stale` bo'lib qolardi.
+
+**Ildiz sabab.** Tranzaksiyadan keyingi callback har qanday `accepted` natijadan keyin
+shartsiz `update ... set status='stale' where status='pending'` yuborardi.
+
+**Qaror.** Endi ikkita shart:
+1. faqat `appliedAs === 'plan_version'` bo'lganda ishlaydi (chetlanish versiyani
+   o'zgartirmaydi — boshqa takliflarga umuman tegmaydi);
+2. faqat bazasi **endi joriy versiyaga mos kelmaydigan** takliflar eskiradi, shuning uchun
+   qabul qilingandan keyin yangi versiyaga asoslanib yaratilgan taklif xato eskirtirilmaydi.
+
+**Test natijasi.** 6/6 o'tdi.
+
+**Qolgan cheklov.** Ikki `today` chetlanishi bir kunda bir amalga zid qiymat qo'ysa,
+oxirgisi ustun keladi — chetlanishlar orasidagi to'qnashuv qoidasi hali yo'q
+(`docs/backlog.md` ga qo'shildi).

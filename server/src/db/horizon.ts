@@ -27,19 +27,31 @@ export async function ensureHorizonForPlan(
   const target = addDays(args.today, horizon);
 
   const plan = await c.query(
-    'select current_version_id from plans where id=$1 and user_id=$2',
+    'select current_version_id, generated_through::text as generated_through from plans where id=$1 and user_id=$2',
     [args.planId, args.userId],
   );
   const versionId = plan.rows[0]?.current_version_id as string | undefined;
   if (!versionId) return { planId: args.planId, from: null, to: target, inserted: 0, skipped: true };
 
-  const last = await c.query(
-    `select max(scheduled_date)::text as last_date from scheduled_occurrences
+  // Qamrov markeri sessiya sanalaridan olinmaydi: foydalanuvchi bitta sessiyani
+  // uzoqqa ko'chirsa yoki rejada kelajakdagi `once` amal bo'lsa, qamrov
+  // sun'iy uzaymasligi kerak.
+  const coveredThrough = plan.rows[0]?.generated_through as string | null;
+  const coveredNext = coveredThrough ? addDays(coveredThrough, 1) : args.today;
+
+  // Ta'mirlash yo'li: qamrov ichida sessiyalar yetishmasa (tashqaridan o'chirilgan
+  // yoki eski xatolik qoldirgan bo'shliq) ular ham idempotent to'ldiriladi.
+  // `original_date` ishlatiladi — ko'chirilgan sessiya bu hisobni siljitmaydi.
+  const generated = await c.query(
+    `select max(original_date)::text as last_generated from scheduled_occurrences
       where user_id=$1 and plan_id=$2 and archived_at is null`,
     [args.userId, args.planId],
   );
-  const lastDate = last.rows[0]?.last_date as string | null;
-  const from: IsoDate = lastDate ? addDays(lastDate, 1) : args.today;
+  const lastGenerated = generated.rows[0]?.last_generated as string | null;
+  const repairNext = lastGenerated ? addDays(lastGenerated, 1) : args.today;
+
+  const earliest = compareDate(repairNext, coveredNext) < 0 ? repairNext : coveredNext;
+  const from: IsoDate = compareDate(earliest, args.today) < 0 ? args.today : earliest;
   if (compareDate(from, target) > 0) {
     return { planId: args.planId, from: null, to: target, inserted: 0, skipped: true };
   }

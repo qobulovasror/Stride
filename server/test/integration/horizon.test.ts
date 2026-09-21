@@ -97,3 +97,93 @@ describe('aylanuvchi ufq', () => {
     expect(await lastDate(u.userId)).toBe(addDays(today, 28));
   });
 });
+
+/** S4: bitta sessiyani uzoqqa ko'chirish ufq generatsiyasini to'xtatmasligi kerak. */
+describe('S4 — ko‘chirilgan sessiya ufqni bloklamaydi', () => {
+  it('uzoqqa ko‘chirilgan sessiya bo‘lsa ham kundalik amallar yaratiladi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    await importSampleJson(u);
+    const today = todayIn(TZ);
+
+    // Bitta sessiyani ancha uzoqqa ko'chiramiz (reviewdagi ssenariy).
+    const list = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
+    const occ = (list.json().occurrences as Array<{ id: string; action_stable_key: string }>)
+      .find((o) => o.action_stable_key === 'nonushta')!;
+    const farDate = addDays(today, 71);
+    await a.inject({
+      method: 'POST', url: `/v1/occurrences/${occ.id}/move`, headers: auth(u), payload: { toDate: farDate },
+    });
+    expect(await lastDate(u.userId)).toBe(farDate);
+
+    // 35 kun o'tdi: kundalik amallar uchun yangi sessiyalar kerak.
+    const later = addDays(today, 35);
+    const res = await ensureHorizon(pool, { userId: u.userId, today: later });
+    expect(res[0]!.skipped).toBe(false);
+
+    const daily = await pool.query(
+      `select count(*)::int as n from scheduled_occurrences
+        where user_id=$1 and action_stable_key='uyqu-tayyorgarligi'
+          and scheduled_date between $2 and $3 and archived_at is null`,
+      [u.userId, addDays(later, 1), addDays(later, 28)],
+    );
+    expect(daily.rows[0].n).toBeGreaterThan(20);
+
+    // Ko'chirilgan sessiya o'z joyida qoladi.
+    const moved = await pool.query('select scheduled_date::text as d, moved_count from scheduled_occurrences where id=$1', [occ.id]);
+    expect(moved.rows[0].d).toBe(farDate);
+    expect(moved.rows[0].moved_count).toBe(1);
+  });
+
+  it('kelajakdagi yagona (`once`) amal ham ufqni bloklamaydi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    const today = todayIn(TZ);
+    const far = addDays(today, 90);
+    const created = await a.inject({
+      method: 'POST', url: '/v1/plans', headers: auth(u),
+      payload: {
+        goal: { title: 'Aralash', domain: 'other' },
+        phases: [{ stableKey: 'p', title: 'P', horizon: 'near', status: 'confirmed' }],
+        actions: [
+          { stableKey: 'kundalik', phaseKey: 'p', title: 'Kundalik', domain: 'other', scheduleRule: { kind: 'daily', time: '09:00' } },
+          { stableKey: 'bir-marta', phaseKey: 'p', title: 'Bir marta', domain: 'other', scheduleRule: { kind: 'once', on: far, time: '10:00' } },
+        ],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    // `once` amal ufqdan tashqarida, shuning uchun hali yaratilmagan.
+    expect(await lastDate(u.userId)).toBe(addDays(today, 28));
+
+    const later = addDays(today, 20);
+    await ensureHorizon(pool, { userId: u.userId, today: later });
+    const daily = await pool.query(
+      `select max(scheduled_date)::text as d from scheduled_occurrences
+        where user_id=$1 and action_stable_key='kundalik' and archived_at is null`, [u.userId],
+    );
+    expect(daily.rows[0].d).toBe(addDays(later, 28));
+  });
+
+  it('chetlanish (override) va qaydlar ufq uzayganda saqlanadi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    const { planId, planVersionId } = await importSampleJson(u);
+    const today = todayIn(TZ);
+
+    const { createProposal } = await import('../../src/domain/proposal-service.js');
+    const prop = await createProposal(pool, { userId: u.userId, timezone: TZ, origin: 'ai_chat' }, {
+      planId, baseVersionId: planVersionId, title: 'Bugun qisqaroq', summary: 'x',
+      assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'today',
+      ops: [{ op: 'update_action', stableKey: 'uyqu-tayyorgarligi', fields: { durationMin: 5 } }],
+      unverifiedClaims: [],
+    });
+    await a.inject({ method: 'POST', url: `/v1/proposals/${prop.id}/decide`, headers: auth(u), payload: { decision: 'accept' } });
+
+    await ensureHorizon(pool, { userId: u.userId, today: addDays(today, 35) });
+
+    const overridden = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
+    const row = (overridden.json().occurrences as Array<{ action_stable_key: string; duration_min: number }>)
+      .find((o) => o.action_stable_key === 'uyqu-tayyorgarligi')!;
+    expect(row.duration_min).toBe(5);
+  });
+});

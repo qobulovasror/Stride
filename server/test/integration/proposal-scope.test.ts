@@ -118,3 +118,64 @@ describe('taklif doirasi', () => {
     expect(same.status).toBe('done');
   });
 });
+
+/** S5: bir kunlik chetlanish boshqa takliflarni noto'g'ri eskirtirmasligi kerak. */
+describe('S5 — takliflarning eskirishi', () => {
+  async function pendingProposal(u: TestUser, planId: string, baseVersionId: string, key: string, title: string) {
+    const { createProposal } = await import('../../src/domain/proposal-service.js');
+    return createProposal(pool, { userId: u.userId, timezone: TZ, origin: 'ai_chat' }, {
+      planId, baseVersionId, title, summary: title,
+      assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
+      ops: [{ op: 'update_action', stableKey: key, fields: { durationMin: 42 } }],
+      unverifiedClaims: [],
+    });
+  }
+
+  it('bir kunlik chetlanish boshqa taklifni eskirtirmaydi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    const { planId, planVersionId } = await importSampleJson(u);
+
+    const other = await pendingProposal(u, planId, planVersionId, 'nonushta', 'Ertangi ovqat rejasi');
+    const todayOnly = await proposeDuration(u, planId, planVersionId, 'today', 5);
+
+    const decided = await a.inject({
+      method: 'POST', url: `/v1/proposals/${todayOnly.id}/decide`, headers: auth(u), payload: { decision: 'accept' },
+    });
+    expect(decided.statusCode).toBe(200);
+    expect(decided.json().appliedAs).toBe('occurrence_override');
+
+    // Reja versiyasi o'zgarmadi, shuning uchun boshqa taklif hamon qabul qilinadi.
+    const view = await a.inject({ method: 'GET', url: `/v1/proposals/${other.id}`, headers: auth(u) });
+    expect(view.json().proposal.status).toBe('pending');
+    expect(view.json().canAccept).toBe(true);
+
+    const accept = await a.inject({
+      method: 'POST', url: `/v1/proposals/${other.id}/decide`, headers: auth(u), payload: { decision: 'accept' },
+    });
+    expect(accept.statusCode).toBe(200);
+  });
+
+  it('versiya o‘zgarganda faqat eski bazali takliflar eskiradi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    const { planId, planVersionId } = await importSampleJson(u);
+
+    const old = await pendingProposal(u, planId, planVersionId, 'nonushta', 'Eski bazali');
+    const applied = await pendingProposal(u, planId, planVersionId, 'tez-yurish', 'Qabul qilinadigan');
+    const decided = await a.inject({
+      method: 'POST', url: `/v1/proposals/${applied.id}/decide`, headers: auth(u), payload: { decision: 'accept' },
+    });
+    const newVersion = decided.json().planVersionId as string;
+
+    // Yangi versiyaga asoslangan taklif qabul qilinadigan bo'lib qoladi.
+    const fresh = await pendingProposal(u, planId, newVersion, 'uyqu-tayyorgarligi', 'Yangi bazali');
+
+    const oldView = await a.inject({ method: 'GET', url: `/v1/proposals/${old.id}`, headers: auth(u) });
+    expect(oldView.json().proposal.status).toBe('stale');
+
+    const freshView = await a.inject({ method: 'GET', url: `/v1/proposals/${fresh.id}`, headers: auth(u) });
+    expect(freshView.json().proposal.status).toBe('pending');
+    expect(freshView.json().canAccept).toBe(true);
+  });
+});

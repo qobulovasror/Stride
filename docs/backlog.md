@@ -41,7 +41,12 @@ UI si yo'q — hozir har tahrir `future_occurrences` sifatida qo'llanadi.
 Hozir o'tgan sessiyani ochib qayta qayd qilish mumkin, lekin "tarixni tuzatish" alohida,
 ogohlantirishli oqim emas.
 
-### B5. Backup/restore ning to'liq shakli
+### B5. Bir kunlik chetlanishlar orasidagi to'qnashuv
+Ikki `today` doirasidagi taklif bir kunda bir amalga zid qiymat qo'ysa, oxirgi qabul
+qilingani ustun keladi. Chetlanishlar uchun alohida to'qnashuv oqimi (ikkalasini
+ko'rsatib tanlatish) hali yo'q — reja versiyalarida bunday oqim bor.
+
+### B6. Backup/restore ning to'liq shakli
 Eksport butun ma'lumotni beradi; import faqat reja qismini tiklaydi. Bajarish qaydlari,
 manbalar va takliflar tarixini qaytarish oqimi yo'q.
 

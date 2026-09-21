@@ -152,6 +152,13 @@ export async function regenerateOccurrences(
         and not exists (select 1 from completion_events e where e.occurrence_id = o.id)`,
     [args.userId, args.planId, args.effectiveFrom, keys],
   );
+  // Ufq qamrovi sessiya sanalaridan MUSTAQIL saqlanadi (ko'chirish yoki `once`
+  // amal qamrovni sun'iy uzaytirmasligi uchun).
+  await c.query(
+    `update plans set generated_through = greatest(coalesce(generated_through, $2::date), $2::date)
+      where id = $1`,
+    [args.planId, to],
+  );
   return { inserted, updated, removed: del.rowCount ?? 0 };
 }
 
