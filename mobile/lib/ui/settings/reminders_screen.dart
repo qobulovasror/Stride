@@ -4,6 +4,7 @@ import '../../data/api_client.dart';
 import '../../l10n/strings.dart';
 import '../../notifications/reminders.dart';
 import '../../state/providers.dart';
+import '../../state/reminder_service.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/common.dart';
@@ -29,12 +30,18 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
 
   Future<void> _ask() async {
     final p = await Reminders.instance.requestPermission();
-    if (mounted) setState(() => _permission = p);
+    if (!mounted) return;
+    setState(() => _permission = p);
+    // Ruxsat berilishi bilan mavjud sessiyalar uchun signallar qo'yiladi.
+    await ref.read(reminderSyncProvider)();
+    if (mounted) setState(() {});
   }
 
   Future<void> _save(Map<String, dynamic> body) async {
     try {
       await ref.read(repositoryProvider).saveReminder(body);
+      await ref.read(reminderSyncProvider)();
+      if (!mounted) return;
       setState(() => _future = ref.read(repositoryProvider).reminderSettings());
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -86,6 +93,16 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     ),
                     const SizedBox(height: Space.md),
                     OutlinedButton(onPressed: _ask, child: const Text('Ruxsat berish')),
+                    const SizedBox(height: Space.sm),
+                    FutureBuilder<List<int>>(
+                      future: Reminders.instance.pendingIds(),
+                      builder: (context, snap) => Text(
+                        snap.hasData
+                            ? 'Rejalashtirilgan signallar: ${snap.data!.length}'
+                            : 'Rejalashtirilgan signallar tekshirilmoqda…',
+                        style: t.bodyMedium,
+                      ),
+                    ),
                   ]),
                 ),
               const SizedBox(height: Space.lg),

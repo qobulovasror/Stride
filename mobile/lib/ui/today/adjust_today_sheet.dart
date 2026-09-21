@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api_client.dart';
 import '../../l10n/strings.dart';
 import '../../state/providers.dart';
+import '../../state/reminder_service.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 
@@ -30,6 +31,7 @@ class _AdjustTodaySheetState extends ConsumerState<AdjustTodaySheet> {
       ref.invalidate(todayOccurrencesProvider(widget.date));
       ref.invalidate(statsProvider);
       ref.invalidate(syncStatusProvider);
+      await ref.read(reminderSyncProvider)();
       if (mounted) Navigator.of(context).pop();
     } on ApiException catch (e) {
       setState(() => _error = e.isOffline ? '${S.offline}. ${S.offlineHint}' : e.message);

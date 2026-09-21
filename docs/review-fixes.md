@@ -275,3 +275,105 @@ eski yoki funksiya to'g'ridan-to'g'ri chaqirilgan holat ham himoyalangan.
 **Test.** `test/unit/plan-ops.test.ts` — 3 yangi test: `durationMin` tahriri `howSteps`,
 `trackedMetrics`, `minimalVariant`, `plannedQuantity` ni saqlaydi; `lockedByUser` tushib
 qolmaydi; `originId` operatsiya orqali o'zgarmaydi.
+
+---
+
+## R10 · P2 — AI limiti xarajatni to'xtatmaydi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/ai-quota.test.ts` — provayder chaqiruvlari sanaladi.
+Tuzatishdan oldin 5 testdan 4 tasi yiqildi: limit tugaganda ham `complete` bir marta
+chaqirilardi; import umuman hisobga kirmasdi; parallel 6 so'rovda 6 marta chaqirilardi.
+
+**Ildiz sabab.** `checkAndCountUsage` **provayder javobidan keyin** chaqirilardi, tekshirish
+va oshirish alohida edi, import esa bu yo'ldan o'tmasdi.
+
+**Qaror — `src/ai/quota.ts`:**
+- `reserveAiRequest(userId, kind)` tashqi chaqiruvdan **oldin** kvotani band qiladi;
+  kunlik hisob `pg_advisory_xact_lock(user+sana)` ostida o'qiladi va oshiriladi, shuning
+  uchun parallel so'rovlar bir xil "qolgan" qiymatni ko'rmaydi.
+- `recordAiTokens(...)` javobdan keyin haqiqiy tokenlarni yozadi.
+- **Rezervatsiya siyosati:** provayderga chiqib bo'lmasa (tarmoq/klient xatosi) rezervatsiya
+  qaytariladi; chaqiruv bo'lib, javob sxemadan o'tmasa — qaytarilmaydi, chunki so'rov
+  allaqachon xarajat qilgan.
+- Chat, haftalik sharh va **import** bitta xizmatdan foydalanadi.
+- Limit tugaganda haftalik sharh `503` bermaydi: statistika qaytadi, `aiAvailable=false`.
+
+**Test natijasi.** 5/5 o'tdi, jumladan parallel 6 so'rovda aniq 2 ta chaqiruv
+(qolgan kvota 2 bo'lganda) va limitning oshib ketmasligi.
+
+---
+
+## R11 · P2 — Bir marta yiqilgan importni qayta urinish mumkin emas · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/import-retry-edit.test.ts` — birinchi urinishda provayder
+xato beradi, so'ng tuzatiladi va ayni matn qayta yuboriladi. Tuzatishdan oldin ikkinchi
+urinish `failed` sessiyani darhol qaytarardi va matn bloklanib qolardi.
+
+**Ildiz sabab.** Hujjat dedupe'si (`content_hash`) bilan **ishlov berish urinishi**
+bir xil narsa deb qaralgan edi.
+
+**Qaror.** Ikkalasi ajratildi: xom hujjat baribir yagona, lekin oxirgi sessiya `failed`
+bo'lsa — ayni hujjat uchun qayta ishlanadi. Holat almashuvi shartli
+(`update ... where status='failed'`), shuning uchun **parallel qayta urinish**
+ikki marta ishlamaydi. Muvaffaqiyatli sessiya avvalgidek dublikat sifatida qaytadi.
+
+**Test natijasi.** 2/2 o'tdi; xom hujjat bittaligicha qoladi va dublikat reja yaratilmaydi.
+
+---
+
+## R12 · P2 — Importni tasdiqlashdan oldin haqiqiy tuzatish oqimi yo'q · **tuzatildi**
+
+**Tasdiqlash.** Bir xil test faylida 3 ta test: tuzatish, noma'lum kalit, parchani bog'lash.
+Tuzatishdan oldin 2 tasi yiqilgan edi.
+
+**Qaror.**
+- `activateDecisions.editedActions` — `stableKey` + domen sxemasi bilan tekshiriladigan
+  maydonlar (`actionPatchFields`). Tuzatish **faollashtirishdan oldin** qo'llanadi,
+  shuning uchun noto'g'ri qiymat hech bir faol sessiyaga tushmaydi (test buni tekshiradi).
+- Noma'lum `stableKey` → `400`, jim tashlanmaydi.
+- `link_to_action` uchun `actionKey` majburiy va mavjud amalga tegishli bo'lishi shart.
+- Mobil UI: har amal kartasida **Tahrirlash** (nom, davomiylik, vaqt, hafta kunlari) va
+  parcha uchun **amal tanlagich**. Tuzatilgan amal "Tuzatildi" belgisi bilan ko'rinadi.
+
+**O'zgargan fayllar**
+- `server/src/ai/import-service.ts`, `server/src/domain/types.ts`.
+- `mobile/lib/ui/plan/import_review_screen.dart`, `mobile/lib/l10n/strings.dart`.
+- `server/test/integration/import-retry-edit.test.ts` (5 test, R11 bilan birga).
+
+**Qolgan cheklov.** Tahrirlash nom, davomiylik, vaqt va hafta kunlarini qamraydi;
+qadamlar (`howSteps`) va batafsil miqdor muharriri hali yo'q — `docs/backlog.md` §B3 bilan birga.
+
+---
+
+## R9 · P2 — Eslatmalar funksiyasi asosiy oqimga ulanmagan · **tuzatildi**
+
+**Tasdiqlash.** Review haq edi: `scheduleActionReminder` va `applyQuietHours` ning
+`mobile/lib` ichida chaqiruvchisi yo'q edi, response handler ulanmagan edi.
+
+**Qaror.** Rejalashtirish mantig'i sof funksiyaga ajratildi va to'liq test qilindi,
+platforma qismi esa uning atrofida turadi.
+
+- `mobile/lib/notifications/reminder_plan.dart` — **sof**: `buildReminderPlan`
+  (lead vaqti, jim vaqtlar, qayd etilgan/dam/vaqtsiz sessiyalarni chiqarish, tartib, cheklov)
+  va `reminderIdFor` (barqaror 31-bitli ID).
+- `mobile/lib/notifications/reminders.dart` — `sync(plan)`: rejadagi bo'lmagan signallarni
+  bekor qiladi, qolganini qo'yadi. ID barqaror bo'lgani uchun **idempotent**.
+  `onDidReceiveNotificationResponse` + `getNotificationAppLaunchDetails` ulanib,
+  bosilgan bildirishnoma aynan o'sha amalni ochadi; `snooze` 15 daqiqaga suradi.
+- `mobile/lib/state/reminder_service.dart` — `syncReminders(ref)`: ruxsat holatini
+  yangilaydi, sozlamalarni (offline uchun keshlangan) o'qiydi, keyingi 7 kun sessiyalaridan
+  reja tuzadi va OS bilan moslaydi. Ruxsat rad etilgan bo'lsa hamma signal bekor qilinadi.
+- Chaqiruv joylari: ilova ochilganda va fon'dan qaytganda, qayddan keyin,
+  "Bugunni moslash"dan keyin, taklif qabulidan keyin, import faollashtirilgandan keyin,
+  eslatma sozlamasi o'zgarganda va ruxsat berilganda.
+- Sozlamalar ekrani rejalashtirilgan signallar sonini ko'rsatadi.
+
+**Test natijasi.** `mobile/test/reminder_plan_test.dart` — **12 test** o'tdi:
+jim vaqtlar (yarim tundan o'tadigan oraliq ham), lead vaqti, qayd etilgan/dam/vaqtsiz
+sessiyalarni chiqarish, o'tib ketgan vaqt, kanal o'chirilgani, ID barqarorligi,
+tartib va cheklov. `flutter analyze` toza, `flutter test` 44 test.
+
+**Qolgan cheklov.** Bu **integratsiya tuzatildi**, lekin **qurilmada yurgizilmadi**:
+haqiqiy OS bildirishnomasi, bosish orqali ochilish, qayta ishga tushirishdan keyin
+tiklanish va batareya rejimi hali sinalmagan. Sabab: emulator sessiyasi ikki marta
+`system_server` ANR bilan yiqildi (pastdagi "Muhit cheklovi" ga qarang).

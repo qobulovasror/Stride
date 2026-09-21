@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api_client.dart';
 import '../../l10n/strings.dart';
 import '../../state/providers.dart';
+import '../../state/reminder_service.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/common.dart';
@@ -55,6 +56,8 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
       ref.invalidate(plansProvider);
       ref.invalidate(todayOccurrencesProvider(ref.read(selectedDateProvider)));
       ref.invalidate(statsProvider);
+      await ref.read(reminderSyncProvider)();
+      if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(accept ? 'Yangi reja versiyasi yaratildi' : 'Reja o‘zgarmadi')),

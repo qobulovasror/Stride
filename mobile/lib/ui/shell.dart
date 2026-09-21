@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../domain/models.dart';
 import '../l10n/strings.dart';
+import '../notifications/reminders.dart';
 import '../state/providers.dart';
+import '../state/reminder_service.dart';
+import 'today/action_detail_screen.dart';
 import 'ai/ai_screen.dart';
 import 'plan/plan_screen.dart';
 import 'results/results_screen.dart';
@@ -22,21 +26,51 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(repositoryProvider).flush());
+    Reminders.instance.pendingOccurrenceId.addListener(_openPendingNotification);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(repositoryProvider).flush();
+      await ref.read(reminderSyncProvider)();
+      _openPendingNotification();
+    });
   }
 
   @override
   void dispose() {
+    Reminders.instance.pendingOccurrenceId.removeListener(_openPendingNotification);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Bildirishnoma bosilganda aynan o'sha amal ochiladi.
+  Future<void> _openPendingNotification() async {
+    final id = Reminders.instance.pendingOccurrenceId.value;
+    if (id == null || !mounted) return;
+    Reminders.instance.pendingOccurrenceId.value = null;
+
+    final db = ref.read(localDbProvider);
+    final today = todayIso();
+    final list = await db.occurrencesBetween(today, isoOf(DateTime.parse(today).add(const Duration(days: 7))));
+    ActionOccurrence? match;
+    for (final o in list) {
+      if (o.id == id) match = o;
+    }
+    if (!mounted) return;
+    setState(() => _index = 0);
+    if (match == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ActionDetailScreen(occurrence: match!)),
+    );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Ilova qaytganda navbatdagi qaydlar yuboriladi.
     if (state == AppLifecycleState.resumed) {
-      ref.read(repositoryProvider).flush().then((_) {
-        if (mounted) ref.invalidate(syncStatusProvider);
+      ref.read(repositoryProvider).flush().then((_) async {
+        if (!mounted) return;
+        ref.invalidate(syncStatusProvider);
+        await ref.read(reminderSyncProvider)();
+        await _openPendingNotification();
       });
     }
   }

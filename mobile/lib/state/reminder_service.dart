@@ -1,0 +1,57 @@
+import 'dart:convert';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/api_client.dart';
+import '../data/local_db.dart';
+import '../data/repository.dart';
+import '../notifications/reminder_plan.dart';
+import '../notifications/reminders.dart';
+import 'providers.dart';
+
+const _kReminderSettings = 'reminder_settings';
+
+/// Eslatma sozlamalari lokal keshlanadi: internet bo'lmaganda ham
+/// rejalashtirish ishlashi kerak.
+Future<ReminderSettings> loadReminderSettings(Repository repo, LocalDb db) async {
+  try {
+    final r = await repo.reminderSettings();
+    await db.set(_kReminderSettings, jsonEncode(r['reminders']));
+  } on ApiException {
+    // offline — keshdan foydalanamiz
+  }
+  final raw = await db.get(_kReminderSettings);
+  final list = raw == null ? const [] : (jsonDecode(raw) as List);
+  final daily = list
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .where((e) => e['channel'] == 'daily_action')
+      .toList();
+  if (daily.isEmpty) {
+    return const ReminderSettings(channel: 'daily_action', enabled: true, quietFrom: '22:30', quietTo: '07:00');
+  }
+  return ReminderSettings.fromJson(daily.first);
+}
+
+/// Sessiyalar yoki sozlamalar o'zgarganda chaqiriladi.
+/// Idempotent: barqaror identifikatorlar tufayli qayta chaqiruv dublikat bermaydi.
+Future<int> syncReminders(Ref ref) async {
+  final db = ref.read(localDbProvider);
+  final repo = ref.read(repositoryProvider);
+  await Reminders.instance.refreshPermission();
+  if (Reminders.instance.permission == ReminderPermission.denied) {
+    await Reminders.instance.cancelAll();
+    return 0;
+  }
+  final settings = await loadReminderSettings(repo, db);
+  final today = todayIso();
+  final until = isoOf(DateTime.parse(today).add(const Duration(days: 7)));
+  final occurrences = await db.occurrencesBetween(today, until);
+  final plan = buildReminderPlan(
+    occurrences: occurrences,
+    settings: settings,
+    now: DateTime.now(),
+  );
+  return Reminders.instance.sync(plan);
+}
+
+/// Qaysi joylarda qayta rejalash kerakligini bitta joyda ushlab turamiz.
+final reminderSyncProvider = Provider<Future<int> Function()>((ref) => () => syncReminders(ref));

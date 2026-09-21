@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../../l10n/strings.dart';
 import '../../state/providers.dart';
+import '../../state/reminder_service.dart';
 import '../../state/settings.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
@@ -92,6 +93,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     // Natijalar ekrani IndexedStack ichida tirik turadi — qayddan keyin
     // statistikani ham yangilaymiz, aks holda eski sonlar ko'rinadi.
     ref.invalidate(statsProvider);
+    await ref.read(reminderSyncProvider)();
     _haptic();
     if (mounted) {
       Navigator.of(context).popUntil((r) => r.isFirst);
