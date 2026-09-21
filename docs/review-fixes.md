@@ -585,9 +585,30 @@ sessiyalar uchun hech qachon signal yozilmasdi**.
 bo'sh lokal bazada ertangi sessiya uchun reja tuziladi va `/v1/occurrences` chaqiriladi;
 offline holatda kesh ishlatiladi; keshlangan jim vaqtlar offline'da ham qo'llanadi.
 
-**Qolgan cheklov.** Reviewdagi qabul testi (bo'sh baza → serverda faqat ertangi amal →
-ilovani oddiy fonga qo'yib signal kelishini kutish) **qurilmada yurgizilmadi**; oldingi
-turda bugungi signal uchun shu oqim tasdiqlangan edi.
+**Qurilmadagi qabul testi — bajarildi (2026-09-22, `emulator-5554`).**
+Reviewda so'ralgan ssenariy aynan shu tartibda yurgizildi:
+
+1. Yangi hisob; serverda **faqat ertangi** amal: `once 2026-09-22 00:20`, lead 10 daqiqa,
+   jim vaqtlar o'chirilgan. Bugunga birorta sessiya yo'q.
+2. `adb shell pm clear uz.stride.app` — lokal SQLite bo'sh, token yo'q.
+3. Kirish. Bugun ekrani bo'sh: "Bugunga rejalangan amal yo'q"
+   (`docs/screenshots/16-s6-today-empty.png`), ya'ni bugungi keshda hech narsa yo'q.
+4. OS darajasidagi dalil — `dumpsys alarm`:
+   `RTC_WAKEUP origWhen=2026-09-22 00:10:00.000 ...
+   uz.stride.app/com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver`.
+   Sozlamalar › Eslatmalar: "Rejalashtirilgan signallar: 1"
+   (`docs/screenshots/15-s6-reminders-scheduled.png`).
+   Tuzatishgacha bu qiymat 0 bo'lardi, chunki ertangi sessiya keshda yo'q edi.
+5. Ilova **HOME** tugmasi bilan fonga qo'yildi (force-stop ishlatilmadi), jarayon tirik qoldi.
+6. 00:11:45 da bildirishnoma keldi: "Ertangi tungi amal · 00:20 · 10 daqiqa",
+   `channel=daily_action`, "Boshlash" / "Keyinga surish" amallari bilan
+   (`docs/screenshots/17-s6-reminder-fired.png`).
+
+Vaqt farqi (00:10 rejalashtirilgan → 00:11 kelgan) `window=+12m2s595ms` — Androidning
+aniq bo'lmagan signali; ilova `exact alarm` ruxsatini so'ramaydi, shuning uchun bu kutilgan xulq.
+
+**Qolgan cheklov.** Test emulyatorda bajarildi. Doimiy ishlaydigan `boot`, batareya
+optimizatsiyasi va uzoq muddatli snooze xulqi haqiqiy telefonda hali kuzatilmagan.
 
 ## S7 · P2 — Rad etilgan offline qaydlarning mazmuni yo'qolardi · **tuzatildi**
 
@@ -623,11 +644,11 @@ yo'q — hozircha faqat qayta bog'lash, qayta yuborish va o'chirish bor.
 | S3 · Bosqich nomlari va rad etish kalitlari | P1 | tuzatildi | `consent-boundary.test.ts` (3) |
 | S4 · Ko'chirilgan sessiya ufqni bloklashi | P1 | tuzatildi | `horizon.test.ts` (3) |
 | S5 · Bir kunlik tuzatish takliflarni eskirtirishi | P2 | tuzatildi | `proposal-scope.test.ts` (2) |
-| S6 · Eslatma oynasi yuklanmasligi | P1 | tuzatildi | `reminder_sync_test.dart` (3) |
+| S6 · Eslatma oynasi yuklanmasligi | P1 | tuzatildi | `reminder_sync_test.dart` (3) + qurilmadagi qabul testi (`15`–`17` suratlar) |
 | S7 · Rad etilgan qayd mazmunining yo'qolishi | P2 | tuzatildi | `local_db_test.dart` (2) |
 
 **Testlar:** server `135` (birinchi turdan keyin `122`), mobil `48` (`44`).
-`tsc --noEmit` va `flutter analyze` toza.
+`tsc --noEmit` va `flutter analyze` toza (2026-09-22 da qayta yurgizildi).
 
 **Migratsiyalar:** `004` (eski chat scope'lari), `005` (`plans.generated_through`).
 Mavjud jadval yoki ma'lumot o'chirilmadi. Mobil SQLite schema v1 → v2 (`onUpgrade`).
@@ -638,3 +659,22 @@ R1–R11 — **tuzatilgan** (yuqoridagi jadvalga qarang).
 **R12 — qisman:** import tekshiruvida nom, davomiylik, vaqt va hafta kunlarini tuzatish bor;
 **qadamlar (`howSteps`) va batafsil miqdor muharriri hali yo'q** — `docs/backlog.md` §B3.
 Uni to'liq yopilgan deb ko'rsatmayman.
+
+### Qo'shimcha topilma (2026-09-22) — kalendarga bog'liq testlar
+
+S6 ni qurilmada tekshirgandan keyin to'liq server to'plamini qayta yurgizdim: **4 ta test yiqildi**
+(`ai-consent.test.ts`, xato: `occurrence topilmadi: ertalabki-kuch-mashqi`).
+
+**Ildiz sabab.** Namuna rejada mashq `weekly [1,3,5]` (Du/Chor/Ju). Testlar bugungi sessiyani
+yozishi kerak edi, shuning uchun ular faqat shu uch kunda o'tardi. Sana 21-sentabr (dushanba)
+dan 22-sentabrga (seshanba) o'tgani uchun yiqildi. Mahsulot xatosi emas — test mo'rtligi,
+lekin natijani ishonchsiz qiladi.
+
+**Tuzatish.** `importWithDailyExercise` — namuna JSON dagi mashq jadvalini testda kunlik qilib
+import qiladi, shuning uchun natija kalendar kuniga bog'liq emas. Testning maqsadi saqlandi:
+tekshirilayotgan narsa hamon **mashq (`health_records`) sessiyasi** yozilgandagi AI konteksti.
+
+**O'zgargan fayl:** `server/test/integration/ai-consent.test.ts` (faqat test).
+
+**Natija:** server `135/135`, mobil `48/48`, `tsc --noEmit` va `flutter analyze` toza
+(seshanba kuni qayta yurgizildi).

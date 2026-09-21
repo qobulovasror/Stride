@@ -71,7 +71,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F10.6 | Maxfiy ma'lumot loglarga chiqmaydi | Fastify logger so'rov tanasini yozmaydi; xato ishlovchisi faqat xabar va URL | `api/util.ts` ko'rib chiqildi; avtomatik test yo'q | qisman |
 | F10.7 | MCP tokeni hisob egasining yo'llariga kira olmaydi | `requirePrincipal(req, 'mobile')`; `/v1/*` faqat mobil token | `security.test.ts` (6 test) | bajarilgan |
 | F10.8 | Eskirgan sessiya qaydi jim tashlanmaydi | Arxivlash + per-item sync natijasi | `offline-stale.test.ts` (3 test) | bajarilgan |
-| F11.1 | Lokal eslatmalar, ruxsat oqimi, jim vaqtlar | `notifications/reminder_plan.dart` (sof mantiq), `reminders.dart` (OS bilan moslash), `state/reminder_service.dart` (chaqiruv joylari) | `reminder_plan_test.dart` (12 test) **+ qurilmada**: ruxsat dialogi, signal yonishi va bosilganda aynan o'sha amal ochilishi (`docs/screenshots/12–14`) | bajarilgan |
+| F11.1 | Lokal eslatmalar, ruxsat oqimi, jim vaqtlar | `notifications/reminder_plan.dart` (sof mantiq), `reminders.dart` (OS bilan moslash), `state/reminder_service.dart` (chaqiruv joylari) | `reminder_plan_test.dart` (12 test), `reminder_sync_test.dart` (3 test) **+ qurilmada**: ruxsat dialogi, signal yonishi, bosilganda aynan o'sha amal ochilishi (`12`–`14`) va bo'sh lokal bazada **ertangi** amal uchun signal (`15`–`17`, S6 qabul testi) | bajarilgan |
 | F11.5 | Bildirishnoma tegishli amalni ochadi | `Reminders.pendingOccurrenceId` + `AppShell._openPendingNotification` | Qurilmada tasdiqlandi: `14-notification-opens-action.png` | bajarilgan |
 | F11.6 | Snooze, boot tiklash, batareya rejimi | `reminders.dart` snooze; manifestdagi BOOT_COMPLETED receiver | Kod bor; qurilmada bosib sinalmadi | qisman |
 | F11.2 | Vaqt mintaqasi va qayta ishga tushirish | `users.timezone`, `localDate()`, BOOT_COMPLETED receiver | `dates.test.ts` "vaqt mintaqasi kun chegarasini siljitadi"; boot tiklash qurilmada tekshirilmagan | qisman |
@@ -119,7 +119,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | U12-6 | Importdagi tushuntirish yo'qolmagani aniqlanadi | `ImportReviewScreen`; qurilma: `04-import-unmapped.png` (paragraf bilim kartasiga tushdi) | bajarilgan |
 | U12-7 | Katta shrift va tor ekranda matn kesilmaydi; TalkBack tartibi mantiqli | `today_widget_test.dart` (320 dp × 2.0 shrift, 480 dp); `Semantics` yorliqlari. **TalkBack qurilmada tekshirilmagan** | qisman |
 | U12-8 | Internetsiz qayd saqlanadi, qayta ulanishda takrorlanmaydi | `local_db_test.dart`, `sync.test.ts` | bajarilgan |
-| U12-9 | Bildirishnoma tegishli amalni ochadi; ruxsat rad etilsa ish to'xtamaydi | `reminders.dart` + `RemindersScreen` ruxsat holati. **Qurilmada tekshirilmagan** | qisman |
+| U12-9 | Bildirishnoma tegishli amalni ochadi; ruxsat rad etilsa ish to'xtamaydi | `reminders.dart` + `RemindersScreen` ruxsat holati. Qurilmada tekshirildi: `14-notification-opens-action.png`, ruxsat berilmagan holat `15-s6-reminders-scheduled.png` dan oldingi holatda ko'rsatilgan | bajarilgan |
 | U12-10 | Bir necha kun tanaffusdan keyin qarz vazifalar devorisiz davom etish | `AdjustTodaySheet` "Tanaffusdan qaytdim" — kelajakka ko'chiradi, qarz yig'ilmaydi | bajarilgan |
 
 ## E. Dizayn tadqiqoti (v0.2 qarorlari)

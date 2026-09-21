@@ -2,13 +2,24 @@
 
 Sana: 2026-09-21 · Branch: `main` · Holat: **review uchun ichki versiya, production-ready emas**
 
-> **Yangilanish.** Mustaqil review (`stride-code-review.md`, HEAD `403d44e`) 12 ta topilma berdi.
-> **Hammasi tuzatildi** va har biri uchun avval bugni ko'rsatadigan regression test yozildi.
-> Tafsilot: **`docs/review-fixes.md`**. Tuzatish davomida reviewda yo'q ikkita qo'shimcha
-> xato ham topildi (qisman tahrir maydonlarni tozalab ketishi; ruxsat "so'ralmagan"ni
-> "rad etilgan" deb ko'rsatishi) — ular ham tuzatildi.
+> **Ikki tur review o'tdi.**
 >
-> Testlar: server **122** (avval 74), mobil **44** (avval 31).
+> - 1-tur (`stride-code-review.md`, HEAD `403d44e`) — 12 topilma (R1–R12). Hammasi tuzatildi.
+> - 2-tur (`stride-code-review-round2.md`, HEAD `99cc438`) — 7 topilma (S1–S7). Hammasi tuzatildi.
+>
+> 2-turda eng muhimi **S1**: 1-turda men ruxsat qo'llanishini to'g'rilab, standart qiymatni
+> `health_records=true` ga o'zgartirgan va testni shunga moslashtirgan edim. Bu talabdan
+> chekinish edi — standart `false` ga qaytarildi va testlar to'g'ri talabga tiklandi.
+>
+> Har topilma uchun avval bugni ko'rsatadigan regression test yozildi.
+> Tafsilot: **`docs/review-fixes.md`**. Tuzatish davomida reviewlarda yo'q ikkita
+> qo'shimcha xato ham topildi (qisman tahrir maydonlarni tozalab ketishi; ruxsat
+> "so'ralmagan"ni "rad etilgan" deb ko'rsatishi) — ular ham tuzatildi.
+>
+> Testlar: server **135** (74 → 122 → 135), mobil **48** (31 → 44 → 48).
+> Oxirgi yurish: 2026-09-22, 135/135 va 48/48 o'tdi. O'sha yurishda kalendarga bog'liq
+> 4 ta test topildi va sanadan mustaqil qilindi (`docs/review-fixes.md`, oxirgi bo'lim).
+> Migratsiyalar: `002`–`005`. Mobil SQLite schema v2.
 
 ---
 
@@ -96,11 +107,11 @@ OK — MCP protokoli, OAuth va vositalar ishladi.
 ```bash
 cd server && npm run typecheck && npm test
 # tsc --noEmit: xatosiz
-# vitest: 122 passed (6 unit fayl, 13 integratsiya fayl)
+# vitest: 135 passed (6 unit fayl, 15 integratsiya fayl)
 
 cd ../mobile && flutter analyze && flutter test
 # analyze: No issues found
-# test: 44 passed (contrast 14, local_db 7, today_widget 11, reminder_plan 12)
+# test: 48 passed (contrast 14, local_db 8, today_widget 11, reminder_plan 12, reminder_sync 3)
 ```
 
 Eng muhim testlar qayerda:
@@ -124,13 +135,18 @@ Eng muhim testlar qayerda:
 | **R10** AI kvotasi chaqiruvdan oldin | `server/test/integration/ai-quota.test.ts` |
 | **R11/R12** Import qayta urinishi va tuzatish | `server/test/integration/import-retry-edit.test.ts` |
 | **R9** Eslatmalar rejasi | `mobile/test/reminder_plan_test.dart` |
+| **S1/S2/S3** Ruxsat chegaralari (standart, eski tarix, bosqich nomlari) | `server/test/integration/consent-boundary.test.ts` |
+| **S4** Ko'chirilgan sessiya ufqni bloklamasligi | `server/test/integration/horizon.test.ts` |
+| **S5** Bir kunlik tuzatish takliflarni eskirtirmasligi | `server/test/integration/proposal-scope.test.ts` |
+| **S6** Eslatma oynasining serverdan yuklanishi | `mobile/test/reminder_sync_test.dart` |
+| **S7** Rad etilgan qaydlarning saqlanishi | `mobile/test/local_db_test.dart` |
 | Restartdan keyin sessiya | `mobile/test/local_db_test.dart` |
 | Kontrast (3 palitra × 2 mavzu) | `mobile/test/contrast_test.dart` |
 | Katta shrift, tor/keng ekran, offline banner | `mobile/test/today_widget_test.dart` |
 
 ## 6. Qurilmada tekshirilgan (emulator: Pixel_7, Android 16, API 36)
 
-`docs/screenshots/` da Pixel_7 emulatorida olingan 10 ta haqiqiy ekran surati (tavsiflar `docs/screenshots/README.md` da):
+`docs/screenshots/` da Pixel_7 emulatorida olingan 17 ta haqiqiy ekran surati (tavsiflar `docs/screenshots/README.md` da):
 
 | Fayl | Nima ko'rsatadi |
 |---|---|
@@ -162,6 +178,15 @@ Tuzatildi: qayd, taklif qabuli, import faollashtirilishi, to'qnashuv hal qilinis
 **Tuzatish qurilmada tasdiqlandi** (ikkinchi yurish): Natijalar → Bugun → sessiyani yakunlash →
 Natijalar — sonlar pastga tortmasdan yangilandi (`docs/screenshots/11-results-after-fix.png`).
 
+### Eslatmalar uchun S6 qabul testi (uchinchi yurish, 2026-09-22)
+
+Bo'sh lokal baza (`pm clear`) + serverda **faqat ertangi** amal (`00:20`, lead 10 daqiqa):
+Bugun ekrani bo'sh qoladi (`16-s6-today-empty.png`), lekin ertangi sessiya server'dan yuklanib
+signal yoziladi — `dumpsys alarm`: `RTC_WAKEUP origWhen=2026-09-22 00:10:00.000 ...
+uz.stride.app/...ScheduledNotificationReceiver`, UI da "Rejalashtirilgan signallar: 1"
+(`15-s6-reminders-scheduled.png`). Ilova HOME bilan fonga qo'yilgach (force-stop ishlatilmadi)
+bildirishnoma 00:11 da keldi (`17-s6-reminder-fired.png`). Batafsil: `docs/review-fixes.md` § S6.
+
 ## 7. Tekshirilmagan holatlar
 
 | Holat | Sabab |
@@ -170,7 +195,7 @@ Natijalar — sonlar pastga tortmasdan yangilandi (`docs/screenshots/11-results-
 | **Snooze tugmasi, boot tiklash, batareya rejimi** | Kod bor; qurilmada bosib sinalmadi. Signal yonishi va bosilganda ochilishi esa tasdiqlangan |
 | **Ikki haqiqiy qurilma bilan offline to'qnashuv** | Ssenariy server darajasida ikki mijoz sifatida takrorlandi (`offline-stale.test.ts`) |
 | **Haqiqiy MCP mijozi (ChatGPT/Codex)** | Mijoz hisobiga kirish yo'q. SDK mijozi bilan to'liq oqim tekshirilgan |
-| **Bildirishnomalar** | Emulatorda ruxsat oqimi va jadval yurgizilmadi. `applyQuietHours` sof funksiya, qolgani qurilma sinovini kutadi |
+| **Bildirishnomalar** | Qurilmada tekshirildi: ruxsat oqimi, jadval, ertangi sessiya uchun signal va bosilganda amalning ochilishi (`12`–`17` suratlar). Snooze tugmasining o'zi hali bosilmadi |
 | **Qayta ishga tushirishdan keyin eslatmalar** | BOOT_COMPLETED receiver manifestda; sinalmagan |
 | **TalkBack tartibi** | `Semantics` yorliqlari qo'yilgan; skrinreader bilan yurilmagan |
 | **Haqiqiy telefon** | Faqat emulator (Pixel_7, API 36) |
@@ -235,6 +260,18 @@ Har bosqich alohida commitda: domen + server skeleti, testlar, mobil ilova, hujj
 | Signalning haqiqatan yonishi (kanal, ikki amal tugmasi) | ✅ `13-notification.png` |
 | Bildirishnoma bosilganda aynan o'sha amalning ochilishi | ✅ `14-notification-opens-action.png` |
 | Snooze, boot tiklash, batareya rejimi | ❌ sinalmadi |
+
+## 12b. Ikkinchi review (S1–S7) — qisqacha
+
+| Topilma | Nima edi | Nima qilindi |
+|---|---|---|
+| S1 | Sog'liq ruxsati standart yoqiq edi (men o'zgartirgan edim) | Standart `false` ga qaytarildi; cheklov AI ekranida tushuntiriladi va u yerdan yoqiladi |
+| S2 | `'{}' <@ X` doim rost — migratsiyagacha yozilgan chat tarixi qaytardi | Migratsiya `004` + `none`/`legacy_unknown` belgilari + `cardinality > 0` himoyasi |
+| S3 | Yashirilgan sohaning bosqich nomlari va rad etish kalitlari promptga kirardi | Filtr bosqichlarga va `pattern_key` larga ham qo'llanadi |
+| S4 | Bitta sessiyani uzoqqa ko'chirish ufq generatsiyasini to'xtatardi | `plans.generated_through` + bo'shliqlarni ta'mirlash |
+| S5 | Bir kunlik chetlanish boshqa takliflarni eskirtirardi | Faqat versiya o'zgarganda va faqat bazasi mos kelmaydiganlar eskiradi |
+| S6 | Eslatma rejasi uchun 7 kunlik sessiyalar yuklanmasdi | `buildReminderSyncPlan` intervalni serverdan yuklaydi va keshlaydi |
+| S7 | Rad etilgan qaydlarning mazmuni yo'qolardi | Lokal `failed_records` + Bugun ekranida tuzatish oqimi |
 
 ## 13. V1 dan tashqarida qolgan takliflar
 

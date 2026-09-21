@@ -28,3 +28,15 @@ Sana: 2026-09-21. Server: `mock` AI provayderi (real kalit yo'q).
 
 Eslatma: `03`/`04`/`05` dagi amal nomlari uzun, chunki `mock` ajratgich qoidaga asoslangan.
 Real AI provayderi bilan nomlar toza bo'ladi — bu mock cheklovi, mahsulot qarori emas.
+
+## S6 qabul testi (2026-09-22, emulator-5554)
+
+Ssenariy: `pm clear` bilan bo'sh lokal baza → serverda **faqat ertangi** amal
+(`2026-09-22 00:20`, lead 10 daqiqa) → kirish → ilova HOME bilan fonga
+(force-stop ishlatilmadi).
+
+| Fayl | Nima ko'rsatadi |
+|---|---|
+| `15-s6-reminders-scheduled.png` | Sozlamalar › Eslatmalar: "Rejalashtirilgan signallar: 1" — bugun amal bo'lmasa ham |
+| `16-s6-today-empty.png` | Bugun ekrani bo'sh ("Bugunga rejalangan amal yo'q") — signal bugungi keshdan kelmagan |
+| `17-s6-reminder-fired.png` | 00:11 da fonda kelgan bildirishnoma: "Ertangi tungi amal · 00:20 · 10 daqiqa" |
