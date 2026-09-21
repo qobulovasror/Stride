@@ -17,5 +17,14 @@ Sana: 2026-09-21. Server: `mock` AI provayderi (real kalit yo'q).
 
 `02-today-empty.png` — reja qo'shilgunga qadar bo'sh holat (soxta grafik yo'q).
 
+## Review tuzatishlaridan keyin (2026-09-21, ikkinchi yurish)
+
+| Fayl | Nima ko'rsatadi |
+|---|---|
+| `11-results-after-fix.png` | Qayddan keyin Natijalar **pastga tortmasdan** yangilandi (statsProvider invalidatsiyasi) |
+| `12-reminders.png` | Ruxsat berilgach "Eslatmalar yoqilgan" va rejalashtirilgan signallar soni |
+| `13-notification.png` | Haqiqiy OS bildirishnomasi: "Nonushta · 15:40 · 15 daqiqa", Boshlash / Keyinga surish |
+| `14-notification-opens-action.png` | Bildirishnoma bosilganda aynan o'sha amal ochildi |
+
 Eslatma: `03`/`04`/`05` dagi amal nomlari uzun, chunki `mock` ajratgich qoidaga asoslangan.
 Real AI provayderi bilan nomlar toza bo'ladi — bu mock cheklovi, mahsulot qarori emas.

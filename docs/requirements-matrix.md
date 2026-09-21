@@ -3,7 +3,11 @@
 Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga bog'liq** · **bajarilmagan**
 
 > Fayl borligi o'zi bajarilganlik dalili emas. Har qator uchun test yoki amaliy tekshiruv ko'rsatilgan.
-> Testlar: `server/` da 74 ta (`npm test`), `mobile/` da 31 ta (`flutter test`).
+> Testlar: `server/` da **122 ta** (`npm test`), `mobile/` da **44 ta** (`flutter test`).
+>
+> **2026-09-21 yangilanishi.** Mustaqil review (`stride-code-review.md`) 12 ta topilma berdi.
+> Hammasi tuzatildi; tafsilot va dalil `docs/review-fixes.md` da. Quyidagi holatlar
+> shu reviewdan keyin qayta baholandi — ba'zilari "bajarilgan"dan pastga tushirildi.
 
 ## A. Majburiy funksional xususiyatlar (qurish topshirig'i)
 
@@ -14,12 +18,17 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F2.1 | Asl matn saqlanadi; obyekt uning parchasiga bog'lanadi | `raw_documents`, `origins.excerpt_start/end`, `import-service.ts` | `import.test.ts` (rawText tekshiriladi), `mcp.test.ts` (`get_action_sources` excerpt qaytaradi) | bajarilgan |
 | F2.2 | Vazifa bo'lmagan mazmun bilim sifatida qoladi | `knowledge_cards` + `knowledge_links` | `import.test.ts` (2 ta karta, amalga bog'langan) | bajarilgan |
 | F2.3 | Ajratilmagan/noaniq qismlar ko'rinadi | `domain/segments.ts` (deterministik), `import_review_screen.dart` | `test/unit/segments.test.ts` (4 test), `import.test.ts` (markdown importi) | bajarilgan |
-| F2.4 | Tekshirish va tuzatishdan keyin faollashtirish | `POST /v1/imports/:id/activate` + `ImportReviewScreen` | `import.test.ts` | bajarilgan |
+| F2.4 | Tekshirish va **tuzatishdan** keyin faollashtirish | `activateDecisions.editedActions` + `ImportReviewScreen` tahrir oynasi | `import-retry-edit.test.ts` (3 test): tuzatilgan qiymat qo'llanadi, noto'g'ri qiymat sessiyaga tushmaydi, noma'lum kalit rad etiladi | bajarilgan |
+| F2.7 | Yiqilgan importni ayni matn bilan qayta urinish | `import-service.ts` — hujjat dedupe'si va ishlov berish urinishi ajratildi | `import-retry-edit.test.ts` (2 test) | bajarilgan |
+| F2.8 | Amalning bosqichga bog'lanishi importda saqlanadi | `ai/schemas.ts` + `import-service.ts` | `import-phase.test.ts` (3 test), `import.test.ts` (2 test) | bajarilgan |
 | F2.5 | Takroriy import dublikat yaratmaydi | `raw_documents` content_hash + `findOverlappingPlans` | `import.test.ts` "takroriy import…" (ikkala daraja) | bajarilgan |
 | F2.6 | JSON formati versiyalangan | `jsonImport.strideImportVersion` | `import.test.ts` "JSON import versiyasi mos kelmasa to'xtaydi" | bajarilgan |
 | F3.1 | Mashq oqimi: yondashuvlar bo'yicha haqiqiy natija | `session_screen.dart::_ExerciseBody` | `local_db_test.dart` (qoralama sets bilan saqlanadi/tiklanadi) | bajarilgan |
 | F3.2 | Yarim sessiyani davom ettirish / qisman saqlash | `session_drafts` jadvali; `savePartial` tugmasi; `status='partial'` | `local_db_test.dart` "restart"; `sync.test.ts` statistika; `stats.test.ts` | bajarilgan |
 | F3.3 | Ovqat, uyqu, ma'naviy amal oqimlari | `_NutritionBody`, `_SleepBody`, `_SpiritualBody` | `flutter analyze` + qo'lda ko'rib chiqish; avtomatik UI testi faqat mashq oqimida | qisman |
+| F4.5 | Uzoq reja tahrirsiz davom etadi (aylanuvchi ufq) | `server/src/db/horizon.ts`; `/v1/today` va `/v1/occurrences` o'qishlariga ulangan | `horizon.test.ts` (4 test): 35 kundan keyin yangi sessiyalar, idempotentlik, tarix va ko'chirilgan sana saqlanishi | bajarilgan |
+| F4.6 | Qoralama bosqich bajariladigan sessiya yaratmaydi | `domain/schedule.ts::phaseCovers` | `schedule.test.ts` (3 test) | bajarilgan |
+| F5.6 | Taklif doirasi (`today` / `future_occurrences` / `phase_rule`) haqiqiy semantika | `domain/occurrence-override.ts`, `proposal-service.ts` | `proposal-scope.test.ts` (4 test) | bajarilgan |
 | F3.4 | Uyqu yarim tundan o'tadi va bo'laklanadi | `domain/sleep.ts`, `sleep_segments` | `test/unit/dates.test.ts` (3 test), `sync.test.ts` "uyqu bo'laklari…" | bajarilgan |
 | F4.1 | Oy/yil bosqichlari saqlanadi | `phases.horizon = long|mid|near` | `import.test.ts`, `plan_detail_screen.dart` | bajarilgan |
 | F4.2 | Qoralama kelajak va tasdiqlangan sessiyalar farqlanadi | `phases.status = draft|confirmed`, UI chipi | `import.test.ts` (JSON `near` → confirmed) | bajarilgan |
@@ -39,6 +48,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F7.6 | Mock adapter va namuna ma'lumot faqat demo/test rejimida | `ai/index.ts::mockAllowed`, `db/seed-demo.ts` | Qo'lda tekshirildi: `DEMO_MODE=false` bilan `/v1/ai/chat` → `503 ai_unavailable`, `/v1/plans` → `201` | bajarilgan |
 | F7.7 | AI ishlamaganda asosiy reja ishlaydi | AI yo'llari alohida; domen AI ga bog'liq emas | Yuqoridagi qo'lda tekshiruv + `ai.test.ts` "AI ishlamasa ham haftalik statistika qaytadi" | bajarilgan |
 | F7.2 | Statistikani deterministik kod hisoblaydi | `domain/stats.ts`; AI faqat matn yozadi | `ai.test.ts` "statistikani kod hisoblaydi — AI raqamni o'zgartira olmaydi" | bajarilgan |
+| F7.8 | Kunlik AI chegarasi xarajatni to'xtatadi | `ai/quota.ts` — rezervatsiya chaqiruvdan oldin, advisory lock bilan | `ai-quota.test.ts` (5 test), jumladan parallel so'rovlar | bajarilgan |
 | F7.3 | AI javobi sxema va domen qoidalaridan tekshiriladi | `chatProposalOut` → `planOps` → `applyOps` | `ai.test.ts` "sxemaga mos kelmagan javob…", "domen qoidasini buzgan…" | bajarilgan |
 | F7.4 | Yangi o'zgarish rejaga to'g'ridan-to'g'ri yozilmaydi | Faqat `change_proposals` yaratiladi | `ai.test.ts` "AI taklifi darhol qo'llanmaydi", `mcp.test.ts` | bajarilgan |
 | F7.5 | Tekshirilmagan da'vo belgilanadi | `unverified_claims`, `evidence_claims.strength` | `ai.test.ts` (`unverified_claims` uzunligi), `ProposalScreen` | bajarilgan |
@@ -53,12 +63,16 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F9.2b | Bir yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi | `dedupeByOccurrence` `summarize`/`weeklySeries` ichida | `stats.test.ts` "takrorlangan occurrenceKey bir marta hisoblanadi" | bajarilgan |
 | F9.4 | Bo'sh tarix uchun soxta grafik yo'q | `hasData=false` → `EmptyState` | `stats.test.ts` "bo'sh tarixda grafik nuqtalari yo'q" | bajarilgan |
 | F10.1 | AI kontekstini ko'rish/tuzatish | `GET/POST/PATCH /v1/ai/context/facts`; `AiContextScreen` | `ai.test.ts` "AI kontekstiga faqat ruxsat berilgan faktlar kiradi" | bajarilgan |
-| F10.2 | Ulashish ruxsatlari AI kontekstida amalda qo'llanadi | `ai/context.ts` — `profile` / `health_records` / `spiritual` doiralari; standart: faqat `profile` yoqiq | `ai.test.ts` "ma'naviy bo'lim ruxsatsiz…", "profil ruxsati o'chirilsa…", "sog'liq toifasidagi fakt…" (4 test) | bajarilgan |
-| F10.3 | Manba/kelib chiqish | `origins`, `sources`, `evidence_claims`, `GET /v1/origins/:id` | `mcp.test.ts` `get_action_sources` | bajarilgan |
-| F10.4 | Eksport, o'chirish | `GET /v1/me/export`, `DELETE /v1/me` | Server yo'llari mavjud; UI `SettingsScreen`. Avtomatik test yo'q | qisman |
+| F10.2 | Ulashish ruxsatlari **barcha** AI yuborish yo'llarida | `ai/consent.ts` + `ai/context.ts`; chat, haftalik sharh va chat tarixi bitta filtrdan o'tadi | `ai-consent.test.ts` (6 test) — provayderga ketgan haqiqiy payload tekshiriladi; `ai.test.ts` (4 test) | bajarilgan |
+| F10.3 | Manba/kelib chiqish **reja tahriridan keyin ham** ochiladi | `originId` snapshot modelida; versiyalar orasida ko'chadi; operatsiyalar o'zgartira olmaydi | `provenance.test.ts` (4 test): tahrir, rollback, AI taklifi, MCP | bajarilgan |
+| F10.4 | Eksport, o'chirish | `GET /v1/me/export`, `DELETE /v1/me` | Yo'llar mavjud; `security.test.ts` MCP tokeni ularga kira olmasligini tekshiradi. Mazmun to'g'riligi uchun avtomatik test yo'q | qisman |
 | F10.5 | Backup/restore oqimi | Eksport JSON + JSON import (`strideImportVersion`) | To'liq restore (qaydlar bilan) amalga oshirilmagan | qisman |
 | F10.6 | Maxfiy ma'lumot loglarga chiqmaydi | Fastify logger so'rov tanasini yozmaydi; xato ishlovchisi faqat xabar va URL | `api/util.ts` ko'rib chiqildi; avtomatik test yo'q | qisman |
-| F11.1 | Lokal eslatmalar, ruxsat rad etilishi, jim vaqtlar | `notifications/reminders.dart`, `reminder_settings` | `Reminders.applyQuietHours` sof funksiya; **qurilmada tekshirilmagan** | qisman |
+| F10.7 | MCP tokeni hisob egasining yo'llariga kira olmaydi | `requirePrincipal(req, 'mobile')`; `/v1/*` faqat mobil token | `security.test.ts` (6 test) | bajarilgan |
+| F10.8 | Eskirgan sessiya qaydi jim tashlanmaydi | Arxivlash + per-item sync natijasi | `offline-stale.test.ts` (3 test) | bajarilgan |
+| F11.1 | Lokal eslatmalar, ruxsat oqimi, jim vaqtlar | `notifications/reminder_plan.dart` (sof mantiq), `reminders.dart` (OS bilan moslash), `state/reminder_service.dart` (chaqiruv joylari) | `reminder_plan_test.dart` (12 test) **+ qurilmada**: ruxsat dialogi, signal yonishi va bosilganda aynan o'sha amal ochilishi (`docs/screenshots/12–14`) | bajarilgan |
+| F11.5 | Bildirishnoma tegishli amalni ochadi | `Reminders.pendingOccurrenceId` + `AppShell._openPendingNotification` | Qurilmada tasdiqlandi: `14-notification-opens-action.png` | bajarilgan |
+| F11.6 | Snooze, boot tiklash, batareya rejimi | `reminders.dart` snooze; manifestdagi BOOT_COMPLETED receiver | Kod bor; qurilmada bosib sinalmadi | qisman |
 | F11.2 | Vaqt mintaqasi va qayta ishga tushirish | `users.timezone`, `localDate()`, BOOT_COMPLETED receiver | `dates.test.ts` "vaqt mintaqasi kun chegarasini siljitadi"; boot tiklash qurilmada tekshirilmagan | qisman |
 | F11.3 | Namoz jadvali sana va manbaga bog'liq | `prayer_times` (unique per sana), `schedule_rule.kind='date_bound'` | `ai.test.ts` "sanali vaqt boshqa kunga ko'chirilmaydi", `schedule.test.ts` | bajarilgan |
 | F11.4 | Avtomatik Instagram kuzatuvi V1 talabi emas | Amalga oshirilmagan (ataylab) | — | bajarilmagan (doira tashqarisida) |

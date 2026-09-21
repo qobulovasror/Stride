@@ -2,6 +2,14 @@
 
 Sana: 2026-09-21 · Branch: `main` · Holat: **review uchun ichki versiya, production-ready emas**
 
+> **Yangilanish.** Mustaqil review (`stride-code-review.md`, HEAD `403d44e`) 12 ta topilma berdi.
+> **Hammasi tuzatildi** va har biri uchun avval bugni ko'rsatadigan regression test yozildi.
+> Tafsilot: **`docs/review-fixes.md`**. Tuzatish davomida reviewda yo'q ikkita qo'shimcha
+> xato ham topildi (qisman tahrir maydonlarni tozalab ketishi; ruxsat "so'ralmagan"ni
+> "rad etilgan" deb ko'rsatishi) — ular ham tuzatildi.
+>
+> Testlar: server **122** (avval 74), mobil **44** (avval 31).
+
 ---
 
 ## 1. Nima qurildi
@@ -88,11 +96,11 @@ OK — MCP protokoli, OAuth va vositalar ishladi.
 ```bash
 cd server && npm run typecheck && npm test
 # tsc --noEmit: xatosiz
-# vitest: 74 passed (5 unit fayl, 4 integratsiya fayl)
+# vitest: 122 passed (6 unit fayl, 13 integratsiya fayl)
 
 cd ../mobile && flutter analyze && flutter test
 # analyze: No issues found
-# test: 31 passed (contrast 14, local_db 6, today_widget 11)
+# test: 44 passed (contrast 14, local_db 7, today_widget 11, reminder_plan 12)
 ```
 
 Eng muhim testlar qayerda:
@@ -106,7 +114,16 @@ Eng muhim testlar qayerda:
 | MCP protokol + OAuth + scope + bekor qilish | `server/test/integration/mcp.test.ts` |
 | AI xatosi, sxema buzilishi, statistikani AI o'zgartira olmasligi | `server/test/integration/ai.test.ts` |
 | Import ichidagi buyruq ruxsatga tegmasligi | `server/test/integration/import.test.ts` |
-| Ulashish doiralari (profil / sog'liq / ma'naviy) | `server/test/integration/ai.test.ts` |
+| Ulashish doiralari (profil / sog'liq / ma'naviy) | `server/test/integration/ai.test.ts`, `ai-consent.test.ts` |
+| **R1** MCP tokeni /v1 yuzasiga kira olmasligi | `server/test/integration/security.test.ts` |
+| **R3** Taklif doirasi semantikasi | `server/test/integration/proposal-scope.test.ts` |
+| **R4/R5** Import bosqichi va qoralama bosqich | `server/test/unit/import-phase.test.ts`, `unit/schedule.test.ts` |
+| **R6** Aylanuvchi ufq | `server/test/integration/horizon.test.ts` |
+| **R7** Kelib chiqish versiyalar orasida | `server/test/integration/provenance.test.ts` |
+| **R8** Eskirgan sessiya offline navbatni to'smasligi | `server/test/integration/offline-stale.test.ts` |
+| **R10** AI kvotasi chaqiruvdan oldin | `server/test/integration/ai-quota.test.ts` |
+| **R11/R12** Import qayta urinishi va tuzatish | `server/test/integration/import-retry-edit.test.ts` |
+| **R9** Eslatmalar rejasi | `mobile/test/reminder_plan_test.dart` |
 | Restartdan keyin sessiya | `mobile/test/local_db_test.dart` |
 | Kontrast (3 palitra × 2 mavzu) | `mobile/test/contrast_test.dart` |
 | Katta shrift, tor/keng ekran, offline banner | `mobile/test/today_widget_test.dart` |
@@ -129,7 +146,7 @@ Eng muhim testlar qayerda:
 **Qurilmada tasdiqlangan:** import → reja → sessiya → qayd → statistika oqimi, ilovani qayta ochganda
 rejaning saqlanishi, edge-to-edge joylashuv, o'zbekcha matnlarning sig'ishi, Predictive Back.
 
-### Qurilmada topilgan va tuzatilgan xato
+### Qurilmada topilgan va tuzatilgan xato (birinchi yurish)
 
 **Natijalar ekrani qayddan keyin avtomatik yangilanmasdi.** `IndexedStack` ichida ekran tirik
 qolgani uchun `statsProvider` eski qiymatni ko'rsatardi. Root-cause qurilmada tasdiqlandi:
@@ -142,16 +159,16 @@ qolgani uchun `statsProvider` eski qiymatni ko'rsatardi. Root-cause qurilmada ta
 Tuzatildi: qayd, taklif qabuli, import faollashtirilishi, to'qnashuv hal qilinishi va
 "Bugunni moslash"dan keyin `ref.invalidate(statsProvider)` chaqiriladi (`mobile/lib/ui/**`, 5 joy).
 
-**Tuzatishdan keyingi qurilma sinovi yakunlanmadi:** emulatorning `system_server` jarayoni ikki
-marta ANR bo'lib qayta ishga tushdi va `adb input` buyruqlari uzildi. Tuzatish `flutter analyze`
-va 31 ta testdan o'tdi, lekin ekranda qayta yurgizilmadi. Reviewda shu qadamni takrorlash kerak:
-Natijalar → Bugun → qayd → Natijalar (pastga tortmasdan sonlar yangilanishi kerak).
+**Tuzatish qurilmada tasdiqlandi** (ikkinchi yurish): Natijalar → Bugun → sessiyani yakunlash →
+Natijalar — sonlar pastga tortmasdan yangilandi (`docs/screenshots/11-results-after-fix.png`).
 
 ## 7. Tekshirilmagan holatlar
 
 | Holat | Sabab |
 |---|---|
 | **Real AI provayderi bilan end-to-end** | API kalit yo'q. Adapter, sozlash yo'li va testlar tayyor; `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` + `AI_MODEL` kiritilsa ishlaydi. Mock bilan o'tgan testlar AI sifati dalili EMAS |
+| **Snooze tugmasi, boot tiklash, batareya rejimi** | Kod bor; qurilmada bosib sinalmadi. Signal yonishi va bosilganda ochilishi esa tasdiqlangan |
+| **Ikki haqiqiy qurilma bilan offline to'qnashuv** | Ssenariy server darajasida ikki mijoz sifatida takrorlandi (`offline-stale.test.ts`) |
 | **Haqiqiy MCP mijozi (ChatGPT/Codex)** | Mijoz hisobiga kirish yo'q. SDK mijozi bilan to'liq oqim tekshirilgan |
 | **Bildirishnomalar** | Emulatorda ruxsat oqimi va jadval yurgizilmadi. `applyQuietHours` sof funksiya, qolgani qurilma sinovini kutadi |
 | **Qayta ishga tushirishdan keyin eslatmalar** | BOOT_COMPLETED receiver manifestda; sinalmagan |
@@ -208,7 +225,18 @@ git log --oneline
 
 Har bosqich alohida commitda: domen + server skeleti, testlar, mobil ilova, hujjatlar.
 
-## 12. V1 dan tashqarida qolgan takliflar
+## 12. Reviewdan keyingi qurilma sinovi (ikkinchi yurish)
+
+| Nima | Natija |
+|---|---|
+| Import qilingan reja → Bugun → sessiya (yondashuvlar bilan) → yakunlash | ✅ |
+| Qayddan keyin Natijalar avtomatik yangilanishi | ✅ `11-results-after-fix.png` |
+| Eslatma ruxsati dialogi va holatning yangilanishi | ✅ `12-reminders.png` |
+| Signalning haqiqatan yonishi (kanal, ikki amal tugmasi) | ✅ `13-notification.png` |
+| Bildirishnoma bosilganda aynan o'sha amalning ochilishi | ✅ `14-notification-opens-action.png` |
+| Snooze, boot tiklash, batareya rejimi | ❌ sinalmadi |
+
+## 13. V1 dan tashqarida qolgan takliflar
 
 `docs/backlog.md` — mahsulot rejasi §15 dagi qaysi taklif V1ga kirgani va qaysi biri
 backlogda qolgani, sababi bilan. Yangi bandlar avtomatik majburiyatga aylantirilmadi.

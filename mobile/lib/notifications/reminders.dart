@@ -92,11 +92,21 @@ class Reminders {
     return _permission;
   }
 
+  /// OS faqat "yoqilgan/yoqilmagan"ni aytadi — "hali so'ralmagan" va "rad etilgan"
+  /// farqini o'zi bermaydi. Shuning uchun so'ralmagan holat `unknown` bo'lib qoladi
+  /// va foydalanuvchiga baribir "Ruxsat berish" tugmasi ko'rsatiladi.
   Future<ReminderPermission> refreshPermission() async {
     try {
       final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       final enabled = await android?.areNotificationsEnabled();
-      _permission = enabled == true ? ReminderPermission.granted : ReminderPermission.denied;
+      if (enabled == true) {
+        _permission = ReminderPermission.granted;
+      } else if (_permission == ReminderPermission.granted) {
+        // Avval yoqilgan edi, endi o'chirilgan — bu aniq rad etish.
+        _permission = ReminderPermission.denied;
+      } else if (_permission == ReminderPermission.unknown) {
+        _permission = ReminderPermission.unknown;
+      }
     } catch (_) {
       _permission = ReminderPermission.unknown;
     }
@@ -108,6 +118,7 @@ class Reminders {
   Future<int> sync(List<ScheduledReminder> plan) async {
     if (!_ready) return 0;
     if (_permission == ReminderPermission.denied) {
+      // Ruxsat yo'q — eski signallarni tozalaymiz, ilova ishlashda davom etadi.
       await cancelAll();
       return 0;
     }

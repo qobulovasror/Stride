@@ -38,6 +38,7 @@ Future<int> syncReminders(Ref ref) async {
   final repo = ref.read(repositoryProvider);
   await Reminders.instance.refreshPermission();
   if (Reminders.instance.permission == ReminderPermission.denied) {
+    // Ruxsat rad etilgan: signallar qo'yilmaydi, ilova to'liq ishlashda davom etadi.
     await Reminders.instance.cancelAll();
     return 0;
   }

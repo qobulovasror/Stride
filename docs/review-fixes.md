@@ -373,7 +373,72 @@ jim vaqtlar (yarim tundan o'tadigan oraliq ham), lead vaqti, qayd etilgan/dam/va
 sessiyalarni chiqarish, o'tib ketgan vaqt, kanal o'chirilgani, ID barqarorligi,
 tartib va cheklov. `flutter analyze` toza, `flutter test` 44 test.
 
-**Qolgan cheklov.** Bu **integratsiya tuzatildi**, lekin **qurilmada yurgizilmadi**:
-haqiqiy OS bildirishnomasi, bosish orqali ochilish, qayta ishga tushirishdan keyin
-tiklanish va batareya rejimi hali sinalmagan. Sabab: emulator sessiyasi ikki marta
-`system_server` ANR bilan yiqildi (pastdagi "Muhit cheklovi" ga qarang).
+**Qurilmada tekshirildi** (Pixel_7 emulatori, Android 16 / API 36):
+
+1. Ruxsat so'ralmagan holat "rad etilgan" deb ko'rsatilmaydi — `Ruxsat berish` tugmasi
+   baribir chiqadi va OS dialogini ochadi (`docs/screenshots/12-reminders.png` dan oldingi holat).
+   *Bu ham shu bosqichda topilgan xato edi: `areNotificationsEnabled()` "hali so'ralmagan"ni
+   "rad etilgan" deb qaytarardi. Endi uchinchi holat (`unknown`) saqlanadi.*
+2. Ruxsat berilgach holat "Eslatmalar yoqilgan"ga o'tadi va rejalashtirilgan signallar soni
+   ko'rinadi (`12-reminders.png`).
+3. Signal haqiqatan **yondi**: `dumpsys notification` da `channel=daily_action`, ikkita amal
+   tugmasi va `contentIntent … startActivity`. Ekranda: **"Stride · now — Nonushta —
+   15:40 · 15 daqiqa"**, tugmalar **Boshlash** va **Keyinga surish** (`13-notification.png`).
+4. Bildirishnoma bosilganda **aynan o'sha amal** ochildi: "Nonushta · 15:40 · 15 daqiqa ·
+   Ovqatlanish" (`14-notification-opens-action.png`).
+
+**Qolgan cheklov.**
+- `snooze` (Keyinga surish) tugmasi va qayta ishga tushirishdan keyin tiklanish (BOOT_COMPLETED)
+  qurilmada bosib sinalmadi.
+- Batareya tejash rejimi va Doze holatida kechikish sinalmadi.
+- **Muhim xulq:** Android'da ilovani *force-stop* qilish uning barcha alarmlarini bekor qiladi.
+  Sinov davomida shu kuzatildi: force-stopdan keyin signal yonmadi, ilova oddiy tarzda fonga
+  o'tkazilganda esa yondi. Bu platforma xulqi; ilova keyingi ochilishida `syncReminders`
+  qayta rejalashtiradi.
+- `androidScheduleMode: inexactAllowWhileIdle` tanlangani uchun signal daqiqasiga aniq
+  kelmaydi (sinovda ~1–2 daqiqa kechikdi). Bu ataylab: aniq vaqtli signal alohida
+  Android ruxsatini talab qiladi va mahsulot hujjatida "daqiqasiga aniq" va'da berilmagan.
+
+
+---
+
+## Yakuniy holat
+
+| Topilma | Ustuvorlik | Holat | Regression testi |
+|---|---|---|---|
+| R1 · MCP tokeni /v1 yuzasida | P1 | tuzatildi | `security.test.ts` (6) |
+| R2 · AI ruxsatlari barcha yo'llarda | P1 | tuzatildi | `ai-consent.test.ts` (6) |
+| R3 · «Faqat bugun» doirasi | P1 | tuzatildi | `proposal-scope.test.ts` (4) |
+| R4 · Import bosqich bog'lanishi | P1 | tuzatildi | `import-phase.test.ts` (3) + `import.test.ts` (2) |
+| R5 · Qoralama bosqich sessiyalari | P1 | tuzatildi | `schedule.test.ts` (3) |
+| R6 · Aylanuvchi ufq | P1 | tuzatildi | `horizon.test.ts` (4) |
+| R7 · Kelib chiqish yo'qolishi | P2 | tuzatildi | `provenance.test.ts` (4) |
+| R8 · Offline navbatning to'silishi | P1 | tuzatildi | `offline-stale.test.ts` (3) + `local_db_test.dart` (1) |
+| R9 · Eslatmalar ulanmagani | P2 | tuzatildi | `reminder_plan_test.dart` (12) + qurilma sinovi |
+| R10 · AI limiti xarajatni to'xtatmasligi | P2 | tuzatildi | `ai-quota.test.ts` (5) |
+| R11 · Yiqilgan importni qayta urinish | P2 | tuzatildi | `import-retry-edit.test.ts` (2) |
+| R12 · Importda tuzatish oqimi | P2 | tuzatildi | `import-retry-edit.test.ts` (3) |
+| **+** Qisman tahrir maydonlarni tozalashi | — | tuzatildi | `plan-ops.test.ts` (3) |
+| **+** Ruxsat "so'ralmagan"ni "rad etilgan" deb ko'rsatishi | — | tuzatildi | qurilma sinovi |
+
+**Testlar:** server `122` (avval `74`), mobil `44` (avval `31`). `tsc --noEmit` va
+`flutter analyze` toza.
+
+**Ma'lumotlar bazasi.** Uchta yangi migratsiya qo'shildi (`002`, `003`); mavjud jadvallar
+va ma'lumot o'chirilmadi. Testlar alohida `stride_test` bazasida ishlaydi.
+
+### Muhit cheklovi
+
+Birinchi yurishda emulatorning `system_server` jarayoni ikki marta ANR bo'lib qayta ishga
+tushdi va `adb input` buyruqlari uzildi. Ikkinchi yurish (emulator qayta ishga tushirilgandan
+keyin) to'liq bajarildi; yuqoridagi qurilma natijalari o'sha yurishdan.
+
+### Reviewdagi kuzatuvlar bo'yicha izoh
+
+- **«Qamrov 100% barcha ishlar tugaganini anglatmaydi»** — to'g'ri va ataylab shunday:
+  `expectedRecords` ga faqat qayd KUTILAYOTGAN sessiyalar kiradi (o'tgan va qaydsiz),
+  bugungi hali bajarilmagan ish `planned` bucketida qoladi. Ekranda davr, birlik va
+  `recordedCount/expectedRecords` nisbati ochiq ko'rsatiladi.
+- **«stats.ts testlari o'tishi ma'lumot to'g'riligini kafolatlamaydi»** — to'g'ri edi:
+  R3–R6 aynan noto'g'ri sessiya hosil qilardi. Endi ularning har biri uchun sessiya
+  generatsiyasi darajasida test bor.

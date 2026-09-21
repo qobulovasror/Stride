@@ -20,6 +20,7 @@ class RemindersScreen extends ConsumerStatefulWidget {
 class _RemindersScreenState extends ConsumerState<RemindersScreen> {
   late Future<Map<String, dynamic>> _future = ref.read(repositoryProvider).reminderSettings();
   ReminderPermission _permission = Reminders.instance.permission;
+  bool _asking = false;
 
   static String _channelLabel(String c) => switch (c) {
         'daily_action' => 'Kundalik amallar',
@@ -29,9 +30,13 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       };
 
   Future<void> _ask() async {
+    setState(() => _asking = true);
     final p = await Reminders.instance.requestPermission();
     if (!mounted) return;
-    setState(() => _permission = p);
+    setState(() {
+      _permission = p;
+      _asking = false;
+    });
     // Ruxsat berilishi bilan mavjud sessiyalar uchun signallar qo'yiladi.
     await ref.read(reminderSyncProvider)();
     if (mounted) setState(() {});
@@ -72,39 +77,40 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.xl),
             children: [
-              if (_permission == ReminderPermission.denied)
-                StrideCard(
-                  border: context.c.warning,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(S.permissionDenied, style: t.labelLarge),
-                    const SizedBox(height: Space.xs),
-                    Text(S.permissionDeniedHint, style: t.bodyMedium),
-                  ]),
-                )
-              else
-                StrideCard(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Eslatmalar nima uchun', style: t.labelLarge),
-                    const SizedBox(height: Space.xs),
-                    Text(
-                      'Navbatdagi amal vaqtida bir marta eslatamiz. Jim vaqtlarda yubormaymiz. '
-                      'Bildirishnoma daqiqasiga aniq kelishi telefon sozlamalariga bog‘liq.',
+              StrideCard(
+                border: _permission == ReminderPermission.granted ? null : context.c.warning,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    _permission == ReminderPermission.granted
+                        ? 'Eslatmalar yoqilgan'
+                        : S.permissionDenied,
+                    style: t.labelLarge,
+                  ),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    _permission == ReminderPermission.granted
+                        ? 'Navbatdagi amal vaqtida bir marta eslatamiz. Jim vaqtlarda yubormaymiz. '
+                            'Bildirishnoma daqiqasiga aniq kelishi telefon sozlamalariga bog\u2018liq.'
+                        : '${S.permissionDeniedHint} Quyidagi tugma tizim so\u2018rovini ochadi; '
+                            'avval rad etilgan bo\u2018lsa, tizim sozlamalaridan yoqish kerak.',
+                    style: t.bodyMedium,
+                  ),
+                  if (_permission != ReminderPermission.granted) ...[
+                    const SizedBox(height: Space.md),
+                    OutlinedButton(onPressed: _asking ? null : _ask, child: const Text('Ruxsat berish')),
+                  ],
+                  const SizedBox(height: Space.sm),
+                  FutureBuilder<List<int>>(
+                    future: Reminders.instance.pendingIds(),
+                    builder: (context, snap) => Text(
+                      snap.hasData
+                          ? 'Rejalashtirilgan signallar: ${snap.data!.length}'
+                          : 'Rejalashtirilgan signallar tekshirilmoqda…',
                       style: t.bodyMedium,
                     ),
-                    const SizedBox(height: Space.md),
-                    OutlinedButton(onPressed: _ask, child: const Text('Ruxsat berish')),
-                    const SizedBox(height: Space.sm),
-                    FutureBuilder<List<int>>(
-                      future: Reminders.instance.pendingIds(),
-                      builder: (context, snap) => Text(
-                        snap.hasData
-                            ? 'Rejalashtirilgan signallar: ${snap.data!.length}'
-                            : 'Rejalashtirilgan signallar tekshirilmoqda…',
-                        style: t.bodyMedium,
-                      ),
-                    ),
-                  ]),
-                ),
+                  ),
+                ]),
+              ),
               const SizedBox(height: Space.lg),
               for (final r in list) ...[
                 StrideCard(
