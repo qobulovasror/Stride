@@ -66,3 +66,14 @@ describe('statistika bucketlari', () => {
     expect(s.coveragePct).toBe(75);
   });
 });
+
+describe('bir qayd ikki marta sanalmaydi', () => {
+  it('takrorlangan occurrenceKey bir marta hisoblanadi', () => {
+    const one = rec({ occurrenceKey: 'walk:2026-09-22', scheduledDate: '2026-09-22', status: 'done', hasRecord: true });
+    // Bir yurish ikki maqsadga hissa qo'shsa, ro'yxatga ikki marta tushishi mumkin.
+    const s = summarize([one, { ...one, domain: 'sleep' }], FROM, TO, TODAY);
+    expect(s.total).toBe(1);
+    expect(s.counts.done).toBe(1);
+    expect(weeklySeries([one, { ...one }], FROM, TO, TODAY)[0]!.done).toBe(1);
+  });
+});

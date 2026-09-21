@@ -103,7 +103,7 @@ flutter build apk --release    # imzo konfiguratsiyasi qo'shilgandan keyin
 # Server: unit + integratsiya (Postgres kerak)
 cd server
 npm run typecheck
-npm test                       # 69 test
+npm test                       # 70 test
 npm run test:unit              # faqat domen qoidalari
 npm run test:integration       # DB/API/sync/MCP
 

@@ -41,6 +41,12 @@ export function bucketOf(r: OccurrenceRecord, from: IsoDate, to: IsoDate, today:
   return null;
 }
 
+/** Bir yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi. */
+export function dedupeByOccurrence(records: OccurrenceRecord[]): OccurrenceRecord[] {
+  const seen = new Set<string>();
+  return records.filter((r) => (seen.has(r.occurrenceKey) ? false : (seen.add(r.occurrenceKey), true)));
+}
+
 export interface PeriodSummary {
   from: IsoDate;
   to: IsoDate;
@@ -59,11 +65,13 @@ export interface PeriodSummary {
 }
 
 export function summarize(
-  records: OccurrenceRecord[],
+  input: OccurrenceRecord[],
   from: IsoDate,
   to: IsoDate,
   today: IsoDate,
 ): PeriodSummary {
+  // Bitta yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi.
+  const records = dedupeByOccurrence(input);
   const counts = emptyCounts();
   const byAction = new Map<string, { stableKey: string; title: string; domain: string; counts: StatusCounts; total: number }>();
   let total = 0;
@@ -103,9 +111,9 @@ export function summarize(
 export interface SeriesPoint { bucket: IsoDate; done: number; partial: number; skipped: number; rest: number; no_record: number }
 
 /** Haftalik ustunlar. Bo'sh tarix uchun bo'sh massiv qaytadi — soxta grafik chizilmaydi. */
-export function weeklySeries(records: OccurrenceRecord[], from: IsoDate, to: IsoDate, today: IsoDate): SeriesPoint[] {
+export function weeklySeries(input: OccurrenceRecord[], from: IsoDate, to: IsoDate, today: IsoDate): SeriesPoint[] {
   const map = new Map<IsoDate, SeriesPoint>();
-  for (const r of records) {
+  for (const r of dedupeByOccurrence(input)) {
     const b = bucketOf(r, from, to, today);
     if (!b || b === 'planned' || b === 'moved') continue;
     const key = weekStart(r.scheduledDate);
@@ -132,8 +140,3 @@ export function measurementSeries(
   return { metric, unit, points: sorted, trendAvailable: sorted.length >= 3 };
 }
 
-/** Bir yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi. */
-export function dedupeByOccurrence(records: OccurrenceRecord[]): OccurrenceRecord[] {
-  const seen = new Set<string>();
-  return records.filter((r) => (seen.has(r.occurrenceKey) ? false : (seen.add(r.occurrenceKey), true)));
-}

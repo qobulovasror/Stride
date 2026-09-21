@@ -3,7 +3,7 @@
 Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga bog'liq** · **bajarilmagan**
 
 > Fayl borligi o'zi bajarilganlik dalili emas. Har qator uchun test yoki amaliy tekshiruv ko'rsatilgan.
-> Testlar: `server/` da 69 ta (`npm test`), `mobile/` da 31 ta (`flutter test`).
+> Testlar: `server/` da 70 ta (`npm test`), `mobile/` da 31 ta (`flutter test`).
 
 ## A. Majburiy funksional xususiyatlar (qurish topshirig'i)
 
@@ -48,6 +48,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F9.1 | bajarildi/qisman/o'tkazildi/ko'chirildi/dam/qayd yo'q farqlanadi | `domain/stats.ts` 7 bucket | `test/unit/stats.test.ts` (8 test), `sync.test.ts` | bajarilgan |
 | F9.2 | Ko'chirilgan sessiya ikki marta sanalmaydi | `bucketOf` qoidasi + bitta qator | `stats.test.ts` "davr ichida ko'chirilgan…", "davrdan ko'chib chiqqan…" | bajarilgan |
 | F9.3 | Ma'lumot qamrovi, birlik, davr ko'rinadi | `dataScope` + `coveragePct`; `ResultsScreen` | `sync.test.ts` "statistika qisman/qaydsiz/dam ni farqlaydi" | bajarilgan |
+| F9.2b | Bir yurish ikki maqsadga hissa qo'shsa ham qayd bir marta sanaladi | `dedupeByOccurrence` `summarize`/`weeklySeries` ichida | `stats.test.ts` "takrorlangan occurrenceKey bir marta hisoblanadi" | bajarilgan |
 | F9.4 | Bo'sh tarix uchun soxta grafik yo'q | `hasData=false` → `EmptyState` | `stats.test.ts` "bo'sh tarixda grafik nuqtalari yo'q" | bajarilgan |
 | F10.1 | AI kontekstini ko'rish/tuzatish | `GET/POST/PATCH /v1/ai/context/facts`; `AiContextScreen` | `ai.test.ts` "AI kontekstiga faqat ruxsat berilgan faktlar kiradi" | bajarilgan |
 | F10.2 | Ulashish ruxsatlari | `consents` + `share_with_ai` | `ai.test.ts`, `import.test.ts` (consent o'zgarmaydi) | bajarilgan |

@@ -88,7 +88,7 @@ OK — MCP protokoli, OAuth va vositalar ishladi.
 ```bash
 cd server && npm run typecheck && npm test
 # tsc --noEmit: xatosiz
-# vitest: 69 passed (5 unit fayl, 4 integratsiya fayl)
+# vitest: 70 passed (5 unit fayl, 4 integratsiya fayl)
 
 cd ../mobile && flutter analyze && flutter test
 # analyze: No issues found
