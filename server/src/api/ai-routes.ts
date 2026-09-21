@@ -41,7 +41,14 @@ export async function aiRoutes(app: FastifyInstance) {
     const ctx = await buildAiContext(pool, p.userId, p.timezone);
     return {
       facts: facts.rows, consents: consents.rows,
-      sentToAi: { factCount: ctx.facts.length, hasPlan: !!ctx.snapshot, statsPeriodDays: 14 },
+      sentToAi: {
+        factCount: ctx.facts.length,
+        hasPlan: !!ctx.snapshot,
+        actionCount: ctx.snapshot?.actions.length ?? 0,
+        statsPeriodDays: 14,
+        grantedScopes: ctx.granted,
+      },
+      withheldFromAi: ctx.withheld,
       declinedPatterns: ctx.declinedPatterns,
     };
   });

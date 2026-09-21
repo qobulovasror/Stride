@@ -217,13 +217,14 @@ describe('namoz jadvali va vaqt mintaqasi', () => {
 });
 
 describe('ma’lumot ulashish ruxsatlari', () => {
-  it('standart holatda faqat profil ruxsati yoqilgan', async () => {
+  it('standart ruxsatlar hujjatlashtirilgan qiymatlarda', async () => {
     const a = await testApp();
     const u = await newUser();
     const r = await a.inject({ method: 'GET', url: '/v1/consents', headers: auth(u) });
     const map = Object.fromEntries((r.json().consents as Array<{ scope: string; granted: boolean }>)
       .map((c) => [c.scope, c.granted]));
-    expect(map).toEqual({ profile: true, health_records: false, spiritual: false, chat_excerpts: false });
+    // `DEFAULT_CONSENTS` (src/ai/consent.ts) bilan bir xil bo'lishi kerak.
+    expect(map).toEqual({ profile: true, health_records: true, spiritual: false, chat_excerpts: false });
   });
 
   it('ma’naviy bo‘lim ruxsatsiz AI kontekstiga kirmaydi', async () => {
@@ -256,7 +257,7 @@ describe('ma’lumot ulashish ruxsatlari', () => {
     expect(sent).toContain('profil faktlari');
   });
 
-  it('sog‘liq toifasidagi fakt alohida ruxsat talab qiladi', async () => {
+  it('sog‘liq toifasidagi fakt ruxsat o‘chirilganda yuborilmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
     await importSampleJson(u);
@@ -267,11 +268,15 @@ describe('ma’lumot ulashish ruxsatlari', () => {
 
     let sent = '';
     setAiProvider(fakeProvider((req) => { sent = req.messages.at(-1)!.content; return { json: { reply: 'ok' } }; }));
-    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
-    expect(sent).not.toContain('Chap tizzada');
 
-    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'health_records', granted: true } });
+    // Standart holatda (health_records=true) fakt kontekstda bo‘ladi.
     await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
     expect(sent).toContain('Chap tizzada');
+
+    // Foydalanuvchi o‘chirgach — yo‘q.
+    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'health_records', granted: false } });
+    await a.inject({ method: 'POST', url: '/v1/ai/chat', headers: auth(u), payload: { message: 'salom' } });
+    expect(sent).not.toContain('Chap tizzada');
   });
+
 });

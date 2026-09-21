@@ -11,7 +11,7 @@ import { config } from '../lib/config.js';
 import { pool } from './pool.js';
 import { hashPassword, newToken, tokenHash } from '../lib/crypto.js';
 import { startImport, activateImport, activateDecisions } from '../ai/import-service.js';
-import { CONSENT_SCOPES } from '../ai/context.js';
+import { CONSENT_SCOPES, DEFAULT_CONSENTS } from '../ai/consent.js';
 
 const DEMO_EMAIL = 'demo@stride.local';
 const DEMO_PASSWORD = 'demo-parol-12345';
@@ -36,7 +36,7 @@ async function main() {
     );
   }
   for (const scope of CONSENT_SCOPES) {
-    await pool.query('insert into consents (user_id, scope, granted) values ($1,$2,$3)', [userId, scope, scope === 'profile']);
+    await pool.query('insert into consents (user_id, scope, granted) values ($1,$2,$3)', [userId, scope, DEFAULT_CONSENTS[scope]]);
   }
 
   const samplePath = join(dirname(fileURLToPath(import.meta.url)), '../../../samples/namuna-reja.json');

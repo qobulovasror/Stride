@@ -1,50 +1,58 @@
 import type { Db } from '../db/pool.js';
 import { loadSnapshot } from '../db/plan-repo.js';
 import { loadOccurrenceRecords } from '../db/stats-repo.js';
-import { summarize } from '../domain/stats.js';
+import { summarize, weeklySeries, type OccurrenceRecord } from '../domain/stats.js';
 import { addDays, todayIn, type IsoDate } from '../domain/dates.js';
 import type { PlanSnapshot } from '../domain/types.js';
+import {
+  CONSENT_SCOPES, domainAllowed, grantedScopes, loadConsents, withheldDomains,
+  type ConsentMap, type ConsentScope,
+} from './consent.js';
+
+export { CONSENT_SCOPES, loadConsents, grantedScopes };
+export type { ConsentScope, ConsentMap };
 
 export interface AiContext {
   planId: string | null;
+  /** AIga yuborish uchun FILTRLANGAN snapshot. Foydalanuvchi ekrani uchun emas. */
   snapshot: PlanSnapshot | null;
   facts: Array<{ label: string; value: string; confidence: string; category: string; validFrom: string | null; validTo: string | null }>;
   stats: ReturnType<typeof summarize> | null;
+  series: ReturnType<typeof weeklySeries>;
   today: IsoDate;
   declinedPatterns: string[];
   /** Ruxsat berilmagani uchun kontekstdan chiqarilgan qismlar. */
   withheld: string[];
+  consents: ConsentMap;
+  granted: ConsentScope[];
+}
+
+export interface BuildContextOptions {
+  planId?: string;
+  /** Statistika davri; berilmasa oxirgi 14 kun. */
+  from?: IsoDate;
+  to?: IsoDate;
 }
 
 /**
- * Ulashish doiralari. Standart holat: faqat `profile` yoqilgan.
- * Sog'liq qaydlari, ma'naviy bo'lim va suhbat parchalari foydalanuvchi
- * ochiq ruxsat bermaguncha AI kontekstiga qo'shilmaydi.
+ * AIga beriladigan yagona kontekst quruvchi. Chat, haftalik sharh va boshqa
+ * chaqiruvlar shu funksiyadan o'tadi — ruxsatlar bitta joyda qo'llanadi.
+ * Statistika DETERMINISTIK hisoblanadi; AI raqamni qayta hisoblamaydi.
  */
-export const CONSENT_SCOPES = ['profile', 'health_records', 'spiritual', 'chat_excerpts'] as const;
-
-async function loadConsents(db: Db, userId: string): Promise<Record<string, boolean>> {
-  const r = await db.query('select scope, granted from consents where user_id=$1', [userId]);
-  const out: Record<string, boolean> = {};
-  for (const row of r.rows) out[row.scope] = row.granted === true;
-  return out;
-}
-
-/**
- * AIga faqat ruxsat berilgan ma'lumot yuboriladi.
- * Statistika shu yerda DETERMINISTIK hisoblanadi; AI raqamni qayta hisoblamaydi.
- */
-export async function buildAiContext(db: Db, userId: string, timezone: string, planId?: string): Promise<AiContext> {
+export async function buildAiContext(
+  db: Db, userId: string, timezone: string, options: BuildContextOptions = {},
+): Promise<AiContext> {
   const today = todayIn(timezone);
-  const p = planId
-    ? await db.query('select id, current_version_id from plans where id=$1 and user_id=$2', [planId, userId])
+  const consents = await loadConsents(db, userId);
+  const withheld = withheldDomains(consents);
+
+  const p = options.planId
+    ? await db.query('select id, current_version_id from plans where id=$1 and user_id=$2', [options.planId, userId])
     : await db.query('select id, current_version_id from plans where user_id=$1 order by updated_at desc limit 1', [userId]);
   const plan = p.rows[0];
 
-  const consents = await loadConsents(db, userId);
-  const withheld: string[] = [];
-
-  // `profile` ruxsati bo'lmasa profil faktlari umuman yuborilmaydi.
+  // `profile` o'chiq bo'lsa faktlar umuman yuborilmaydi;
+  // `health_records` o'chiq bo'lsa `health` toifasi ham chiqariladi.
   const facts = consents.profile
     ? await db.query(
         `select category, label, value, confidence, valid_from, valid_to from profile_facts
@@ -52,48 +60,49 @@ export async function buildAiContext(db: Db, userId: string, timezone: string, p
             and ($3::boolean or category <> 'health')
             and (valid_from is null or valid_from <= $2::date)
             and (valid_to is null or valid_to >= $2::date)
-          order by updated_at desc limit 60`, [userId, today, consents.health_records === true],
+          order by updated_at desc limit 60`,
+        [userId, today, consents.health_records === true],
       )
     : { rows: [] as Array<Record<string, unknown>> };
-  if (!consents.profile) withheld.push('profil faktlari');
-  else if (!consents.health_records) withheld.push('sog\u2018liq toifasidagi faktlar');
 
   const declined = await db.query('select pattern_key from proposal_preferences where user_id=$1', [userId]);
 
   let snapshot: PlanSnapshot | null = null;
   let stats: ReturnType<typeof summarize> | null = null;
+  let series: ReturnType<typeof weeklySeries> = [];
+
   if (plan?.current_version_id) {
-    snapshot = await loadSnapshot(db, plan.id, plan.current_version_id);
-    // Ma'naviy bo'lim ruxsatsiz AIga ko'rsatilmaydi.
-    if (!consents.spiritual) {
-      const hidden = snapshot.actions.filter((a) => a.domain === 'spiritual').length;
-      if (hidden > 0) {
-        snapshot = { ...snapshot, actions: snapshot.actions.filter((a) => a.domain !== 'spiritual') };
-        withheld.push(`${hidden} ta ma\u2019naviy amal`);
-      }
-    }
-    const from = addDays(today, -13);
-    const allRecords = await loadOccurrenceRecords(db, userId, from, today, plan.id);
-    const records = consents.spiritual ? allRecords : allRecords.filter((r) => r.domain !== 'spiritual');
-    stats = summarize(records, from, today, today);
+    const full = await loadSnapshot(db, plan.id, plan.current_version_id);
+    const allowed = full.actions.filter((a) => domainAllowed(a.domain, consents));
+    const hidden = full.actions.length - allowed.length;
+    snapshot = { ...full, actions: allowed };
+    if (hidden > 0) withheld.push(`${hidden} ta yopiq sohadagi amal`);
+
+    const from = options.from ?? addDays(today, -13);
+    const to = options.to ?? today;
+    const all = await loadOccurrenceRecords(db, userId, from, to, plan.id);
+    const records: OccurrenceRecord[] = all.filter((r) => domainAllowed(r.domain, consents));
+    stats = summarize(records, from, to, today);
+    series = weeklySeries(records, from, to, today);
   }
 
   return {
     planId: plan?.id ?? null,
     snapshot,
     stats,
+    series,
     today,
     facts: facts.rows.map((f) => ({
-      category: f.category, label: f.label, value: f.value, confidence: f.confidence,
-      validFrom: f.valid_from ? String(f.valid_from) : null, validTo: f.valid_to ? String(f.valid_to) : null,
+      category: f.category as string, label: f.label as string, value: f.value as string,
+      confidence: f.confidence as string,
+      validFrom: f.valid_from ? String(f.valid_from) : null,
+      validTo: f.valid_to ? String(f.valid_to) : null,
     })),
-    declinedPatterns: declined.rows.map((d) => d.pattern_key),
+    declinedPatterns: declined.rows.map((d) => d.pattern_key as string),
     withheld,
+    consents,
+    granted: grantedScopes(consents),
   };
-}
-
-export function chatExcerptsAllowed(consents: Record<string, boolean>): boolean {
-  return consents.chat_excerpts === true;
 }
 
 export function renderContext(ctx: AiContext): string {
@@ -116,7 +125,7 @@ export function renderContext(ctx: AiContext): string {
     lines.push('</reja>');
   }
   if (ctx.stats) {
-    lines.push('<statistika davr="oxirgi 14 kun" manba="ilova hisobi">');
+    lines.push(`<statistika davr="${ctx.stats.from}..${ctx.stats.to}" manba="ilova hisobi">`);
     lines.push(`  ${JSON.stringify(ctx.stats.counts)} · jami ${ctx.stats.total} · qayd qamrovi ${ctx.stats.coveragePct ?? 'yo‘q'}%`);
     for (const a of ctx.stats.byAction) lines.push(`  ${a.stableKey}: ${JSON.stringify(a.counts)}`);
     lines.push('</statistika>');
@@ -126,7 +135,7 @@ export function renderContext(ctx: AiContext): string {
   }
   if (ctx.withheld.length) {
     // AI yashirilgan qismlar borligini biladi, lekin mazmunini ko'rmaydi.
-    lines.push(`<yashirilgan>Foydalanuvchi ruxsat bermagani uchun berilmadi: ${ctx.withheld.join(', ')}. Ular haqida taxmin qilma.</yashirilgan>`);
+    lines.push(`<yashirilgan>Foydalanuvchi ruxsat bermagani uchun berilmadi: ${ctx.withheld.join(', ')}. Ular haqida taxmin qilma va so'rama.</yashirilgan>`);
   }
   return lines.join('\n');
 }

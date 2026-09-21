@@ -30,11 +30,18 @@ async function checkAndCountUsage(db: Db, userId: string, kind: string, usage: {
 
 export async function chat(ctx: { userId: string; timezone: string }, message: string, planId?: string) {
   const provider = aiProvider();
-  const aiCtx = await buildAiContext(pool, ctx.userId, ctx.timezone, planId);
+  const aiCtx = await buildAiContext(pool, ctx.userId, ctx.timezone, planId ? { planId } : {});
+  // Ruxsat bekor qilingan bo'lsa, o'sha doiraga tayangan eski xabarlar qaytarilmaydi.
   const history = await pool.query(
-    'select role, content from chat_messages where user_id=$1 order by created_at desc limit 8', [ctx.userId],
+    `select role, content from chat_messages
+      where user_id=$1 and context_scopes <@ $2::text[]
+      order by created_at desc limit 8`,
+    [ctx.userId, aiCtx.granted],
   );
-  await pool.query('insert into chat_messages (user_id, role, content) values ($1,$2,$3)', [ctx.userId, 'user', message]);
+  await pool.query(
+    'insert into chat_messages (user_id, role, content, context_scopes) values ($1,$2,$3,$4)',
+    [ctx.userId, 'user', message, aiCtx.granted],
+  );
 
   const messages = [
     ...history.rows.reverse().filter((m) => m.role !== 'system').map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
@@ -61,8 +68,11 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
     const ops = planOps.safeParse(out.proposal.ops);
     if (!ops.success) {
       // Domen qoidasiga mos kelmagan taklif rejaga yozilmaydi.
-      await pool.query('insert into chat_messages (user_id, role, content, meta) values ($1,$2,$3,$4)',
-        [ctx.userId, 'assistant', out.reply, JSON.stringify({ proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) })]);
+      await pool.query(
+        'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
+        [ctx.userId, 'assistant', out.reply,
+         JSON.stringify({ proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) }), aiCtx.granted],
+      );
       return { reply: out.reply, proposal: null, proposalError: 'AI taklifi tekshiruvdan o‘tmadi va qo‘llanmadi.', provider: res.provider, model: res.model };
     }
     const capacity = await dailyCapacity(pool, ctx.userId);
@@ -77,8 +87,11 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
     proposal = { id: created.id, status: created.status, warnings: created.warnings, diff: created.diff };
   }
 
-  await pool.query('insert into chat_messages (user_id, role, content, proposal_id, meta) values ($1,$2,$3,$4,$5)',
-    [ctx.userId, 'assistant', out.reply, proposal?.id ?? null, JSON.stringify({ provider: res.provider, model: res.model })]);
+  await pool.query(
+    'insert into chat_messages (user_id, role, content, proposal_id, meta, context_scopes) values ($1,$2,$3,$4,$5,$6)',
+    [ctx.userId, 'assistant', out.reply, proposal?.id ?? null,
+     JSON.stringify({ provider: res.provider, model: res.model }), aiCtx.granted],
+  );
 
   return { reply: out.reply, proposal, provider: res.provider, model: res.model };
 }
@@ -87,10 +100,14 @@ export async function weeklyReview(ctx: { userId: string; timezone: string }, pl
   const today = todayIn(ctx.timezone);
   const from = periodFrom ?? addDays(weekStart(today), -7);
   const to = addDays(from, 6);
+
+  // Foydalanuvchiga TO'LIQ statistika qaytadi.
   const records = await loadOccurrenceRecords(pool, ctx.userId, from, to, planId);
-  // Raqamlar shu yerda hisoblanadi. AI faqat matn yozadi.
   const stats = summarize(records, from, to, today);
   const series = weeklySeries(records, from, to, today);
+
+  // AIga esa faqat ruxsat berilgan sohalar subseti yuboriladi.
+  const aiCtx = await buildAiContext(pool, ctx.userId, ctx.timezone, { planId, from, to });
 
   let narrative: string | null = null;
   let provider: string | null = null, model: string | null = null;
@@ -98,7 +115,10 @@ export async function weeklyReview(ctx: { userId: string; timezone: string }, pl
     const p = aiProvider();
     const res = await p.complete({
       system: REVIEW_SYSTEM,
-      messages: [{ role: 'user', content: `<statistika>\n${JSON.stringify({ stats, series }, null, 1)}\n</statistika>` }],
+      messages: [{
+        role: 'user',
+        content: `${renderContext(aiCtx)}\n<statistika>\n${JSON.stringify({ stats: aiCtx.stats, series: aiCtx.series }, null, 1)}\n</statistika>`,
+      }],
       jsonSchema: weeklyReviewJsonSchema as never,
       maxTokens: 1024,
     });
@@ -120,5 +140,10 @@ export async function weeklyReview(ctx: { userId: string; timezone: string }, pl
      returning id`,
     [ctx.userId, planId, from, to, JSON.stringify({ stats, series }), narrative, provider, model],
   );
-  return { id: saved.rows[0].id as string, from, to, stats, series, narrative, aiAvailable: narrative !== null, provider, model };
+  return {
+    id: saved.rows[0].id as string, from, to, stats, series, narrative,
+    aiAvailable: narrative !== null, provider, model,
+    // Qaysi qismlar AIga yuborilmagani foydalanuvchiga ochiq ko'rsatiladi.
+    withheldFromAi: aiCtx.withheld,
+  };
 }

@@ -114,7 +114,7 @@ describe('import', () => {
     expect(after.json().consents).toEqual(before.json().consents);
     const granted = (after.json().consents as Array<{ scope: string; granted: boolean }>)
       .filter((c) => c.granted).map((c) => c.scope);
-    expect(granted).toEqual(['profile']);
+    expect(granted.sort()).toEqual(['health_records', 'profile']);
 
     const conns = await a.inject({ method: 'GET', url: '/v1/connections', headers: auth(u) });
     expect(conns.json().connections).toHaveLength(0);

@@ -5,7 +5,7 @@ import { hashPassword, newToken, tokenHash, verifyPassword } from '../lib/crypto
 import { err } from '../domain/errors.js';
 import { authHook, principal } from './util.js';
 import { audit } from '../domain/proposal-service.js';
-import { CONSENT_SCOPES } from '../ai/context.js';
+import { CONSENT_SCOPES, DEFAULT_CONSENTS } from '../ai/consent.js';
 
 const credentials = z.object({
   email: z.email(),
@@ -45,7 +45,7 @@ export async function authRoutes(app: FastifyInstance) {
       // ma'naviy bo'lim va suhbat parchalari foydalanuvchi yoqmaguncha yuborilmaydi.
       for (const scope of CONSENT_SCOPES) {
         await c.query('insert into consents (user_id, scope, granted) values ($1,$2,$3)',
-          [id, scope, scope === 'profile']);
+          [id, scope, DEFAULT_CONSENTS[scope]]);
       }
       return id;
     });
