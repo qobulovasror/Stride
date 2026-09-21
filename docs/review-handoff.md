@@ -64,6 +64,25 @@ cd ../mobile && flutter pub get && flutter run   # emulator uchun API: http://10
 
 JSON importi uchun `samples/namuna-reja.json` (5 amal, 2 bilim kartasi, namoz uchun `date_bound` amal).
 
+## 4b. MCP ni qo'lda tekshirish
+
+Server ishlab turganda, hisobi bor foydalanuvchi bilan:
+
+```bash
+cd server && npm run mcp:smoke -- <email> <parol>
+```
+
+Haqiqiy yurgizilgan natija (2026-09-21):
+
+```
+client_id: cli_hLasmJBgUX6nYYk-
+scope: plan:read progress:read sources:read proposal:write
+vositalar: get_plan, get_progress_summary, get_action_sources, propose_plan_import, propose_plan_patch
+get_plan: "Kuch ortishi va barqaror uyqu tartibi", 5 ta amal, serverDataAsOf=2026-09-21T02:55:27.945Z
+get_progress_summary: {"planned":3,"done":0,"partial":0,"skipped":0,"moved":0,"rest":0,"no_record":0}
+OK — MCP protokoli, OAuth va vositalar ishladi.
+```
+
 ## 5. Test buyruqlari va natijalari
 
 ```bash
@@ -187,3 +206,8 @@ git log --oneline
 ```
 
 Har bosqich alohida commitda: domen + server skeleti, testlar, mobil ilova, hujjatlar.
+
+## 12. V1 dan tashqarida qolgan takliflar
+
+`docs/backlog.md` — mahsulot rejasi §15 dagi qaysi taklif V1ga kirgani va qaysi biri
+backlogda qolgani, sababi bilan. Yangi bandlar avtomatik majburiyatga aylantirilmadi.
