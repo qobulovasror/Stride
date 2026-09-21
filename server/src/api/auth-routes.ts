@@ -1,0 +1,123 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { pool, tx } from '../db/pool.js';
+import { hashPassword, newToken, tokenHash, verifyPassword } from '../lib/crypto.js';
+import { err } from '../domain/errors.js';
+import { authHook, principal } from './util.js';
+import { audit } from '../domain/proposal-service.js';
+
+const credentials = z.object({
+  email: z.email(),
+  password: z.string().min(8).max(200),
+  timezone: z.string().min(1).max(64).default('Asia/Tashkent'),
+  displayName: z.string().max(100).optional(),
+});
+
+async function issueMobileToken(userId: string) {
+  const token = newToken('stm');
+  await pool.query(
+    `insert into access_grants (user_id, kind, token_hash, scopes, label) values ($1,'mobile',$2,$3,$4)`,
+    [userId, tokenHash(token), ['plan:read', 'plan:write', 'progress:read', 'record:write'], 'Mobil ilova'],
+  );
+  return token;
+}
+
+export async function authRoutes(app: FastifyInstance) {
+  app.post('/v1/auth/register', async (req, reply) => {
+    const body = credentials.parse(req.body);
+    const exists = await pool.query('select 1 from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
+    if (exists.rowCount) throw err.conflict('Bu e-pochta bilan hisob mavjud');
+    const userId = await tx(async (c) => {
+      const r = await c.query(
+        'insert into users (email, password_hash, display_name, timezone) values ($1,$2,$3,$4) returning id',
+        [body.email, await hashPassword(body.password), body.displayName ?? null, body.timezone],
+      );
+      const id = r.rows[0].id as string;
+      await c.query('insert into sync_state (user_id) values ($1)', [id]);
+      for (const ch of ['daily_action', 'session', 'weekly_review']) {
+        await c.query(
+          `insert into reminder_settings (user_id, channel, enabled, quiet_from, quiet_to) values ($1,$2,$3,'22:30','07:00')`,
+          [id, ch, ch !== 'weekly_review'],
+        );
+      }
+      // Standart holat: hech narsa AIga yuborilmaydi, foydalanuvchi o'zi yoqadi.
+      for (const scope of ['profile', 'health_records', 'spiritual', 'chat_excerpts']) {
+        await c.query('insert into consents (user_id, scope, granted) values ($1,$2,false)', [id, scope]);
+      }
+      return id;
+    });
+    return reply.status(201).send({ token: await issueMobileToken(userId), userId });
+  });
+
+  app.post('/v1/auth/login', async (req) => {
+    const body = credentials.pick({ email: true, password: true }).parse(req.body);
+    const r = await pool.query('select id, password_hash from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
+    const u = r.rows[0];
+    if (!u || !(await verifyPassword(body.password, u.password_hash))) throw err.forbidden('E-pochta yoki parol noto‘g‘ri');
+    return { token: await issueMobileToken(u.id), userId: u.id };
+  });
+
+  app.register(async (scoped) => {
+    scoped.addHook('preHandler', authHook);
+
+    scoped.get('/v1/me', async (req) => {
+      const p = principal(req);
+      const r = await pool.query('select id, email, display_name, timezone, locale, created_at from users where id=$1', [p.userId]);
+      const s = await pool.query('select server_data_as_of, last_push_at from sync_state where user_id=$1', [p.userId]);
+      return { ...r.rows[0], syncedAt: s.rows[0]?.server_data_as_of ?? null };
+    });
+
+    scoped.patch('/v1/me', async (req) => {
+      const p = principal(req);
+      const body = z.object({ timezone: z.string().max(64).optional(), displayName: z.string().max(100).optional() }).parse(req.body);
+      await pool.query('update users set timezone=coalesce($2,timezone), display_name=coalesce($3,display_name) where id=$1',
+        [p.userId, body.timezone ?? null, body.displayName ?? null]);
+      return { ok: true };
+    });
+
+    scoped.post('/v1/auth/logout', async (req) => {
+      const p = principal(req);
+      await pool.query('update access_grants set revoked_at=now() where id=$1', [p.grantId]);
+      return { ok: true };
+    });
+
+    /** Hisob va barcha ma'lumotni o'chirish (cascade). */
+    scoped.delete('/v1/me', async (req) => {
+      const p = principal(req);
+      const body = z.object({ confirm: z.literal('DELETE') }).parse(req.body ?? {});
+      void body;
+      await audit(pool, p.userId, 'user', 'account.delete', 'user', p.userId, {});
+      await pool.query('delete from users where id=$1', [p.userId]);
+      return { ok: true };
+    });
+
+    /** Eksport: reja, manbalar, tarix, natijalar. Shaxsiy ma'lumotni o'z ichiga oladi. */
+    scoped.get('/v1/me/export', async (req) => {
+      const p = principal(req);
+      const q = async (sql: string) => (await pool.query(sql, [p.userId])).rows;
+      return {
+        exportedAt: new Date().toISOString(),
+        warning: 'Bu fayl shaxsiy ma’lumotlaringizni (sog‘liq qaydlari, ma’naviy amallar) o‘z ichiga oladi.',
+        user: await q('select id, email, display_name, timezone, locale, created_at from users where id=$1'),
+        goals: await q('select * from goals where user_id=$1'),
+        plans: await q('select * from plans where user_id=$1'),
+        planVersions: await q('select * from plan_versions where user_id=$1'),
+        phases: await q('select * from phases where user_id=$1'),
+        actions: await q('select * from action_definitions where user_id=$1'),
+        occurrences: await q('select * from scheduled_occurrences where user_id=$1'),
+        completions: await q('select * from completion_events where user_id=$1'),
+        measurements: await q('select * from measurements where user_id=$1'),
+        sleepSegments: await q('select * from sleep_segments where user_id=$1'),
+        knowledge: await q('select * from knowledge_cards where user_id=$1'),
+        sources: await q('select * from sources where user_id=$1'),
+        evidenceClaims: await q('select * from evidence_claims where user_id=$1'),
+        origins: await q('select * from origins where user_id=$1'),
+        rawDocuments: await q('select id, content, mime, source_label, imported_at from raw_documents where user_id=$1'),
+        profileFacts: await q('select * from profile_facts where user_id=$1'),
+        proposals: await q('select * from change_proposals where user_id=$1'),
+        prayerTimes: await q('select * from prayer_times where user_id=$1'),
+        weeklyReviews: await q('select * from weekly_reviews where user_id=$1'),
+      };
+    });
+  });
+}

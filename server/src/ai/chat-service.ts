@@ -1,0 +1,124 @@
+import { pool, type Db } from '../db/pool.js';
+import { aiProvider } from './index.js';
+import { AiUnavailableError } from './provider.js';
+import { CHAT_SYSTEM, REVIEW_SYSTEM } from './prompts.js';
+import { chatJsonSchema, chatProposalOut, weeklyReviewJsonSchema, weeklyReviewOut } from './schemas.js';
+import { buildAiContext, renderContext } from './context.js';
+import { planOps } from '../domain/plan-ops.js';
+import { createProposal, dailyCapacity } from '../domain/proposal-service.js';
+import { summarize, weeklySeries } from '../domain/stats.js';
+import { loadOccurrenceRecords } from '../db/stats-repo.js';
+import { addDays, weekStart, todayIn, type IsoDate } from '../domain/dates.js';
+import { config } from '../lib/config.js';
+import { err } from '../domain/errors.js';
+
+async function checkAndCountUsage(db: Db, userId: string, kind: string, usage: { inputTokens: number; outputTokens: number }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const r = await db.query('select coalesce(sum(request_count),0)::int as n from ai_usage where user_id=$1 and on_date=$2', [userId, today]);
+  if (r.rows[0].n >= config.ai.dailyRequestLimit) {
+    throw err.conflict(`Kunlik AI so‘rov chegarasi (${config.ai.dailyRequestLimit}) tugadi`);
+  }
+  await db.query(
+    `insert into ai_usage (user_id, on_date, kind, request_count, tokens_in, tokens_out) values ($1,$2,$3,1,$4,$5)
+     on conflict (user_id, on_date, kind) do update
+       set request_count = ai_usage.request_count + 1,
+           tokens_in = ai_usage.tokens_in + excluded.tokens_in,
+           tokens_out = ai_usage.tokens_out + excluded.tokens_out`,
+    [userId, today, kind, usage.inputTokens, usage.outputTokens],
+  );
+}
+
+export async function chat(ctx: { userId: string; timezone: string }, message: string, planId?: string) {
+  const provider = aiProvider();
+  const aiCtx = await buildAiContext(pool, ctx.userId, ctx.timezone, planId);
+  const history = await pool.query(
+    'select role, content from chat_messages where user_id=$1 order by created_at desc limit 8', [ctx.userId],
+  );
+  await pool.query('insert into chat_messages (user_id, role, content) values ($1,$2,$3)', [ctx.userId, 'user', message]);
+
+  const messages = [
+    ...history.rows.reverse().filter((m) => m.role !== 'system').map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+    { role: 'user' as const, content: `${renderContext(aiCtx)}\n\n<savol>\n${message}\n</savol>` },
+  ];
+
+  let res;
+  try {
+    res = await provider.complete({ system: CHAT_SYSTEM, messages, jsonSchema: chatJsonSchema as never, maxTokens: config.ai.maxOutputTokens });
+  } catch (e) {
+    // Xato bo'lsa foydalanuvchi matni saqlanib qoladi, qo'lda davom etish mumkin.
+    throw new AiUnavailableError((e as Error).message);
+  }
+  await checkAndCountUsage(pool, ctx.userId, 'chat', res.usage);
+
+  const parsed = chatProposalOut.safeParse(res.json ?? { reply: res.text ?? '' });
+  if (!parsed.success) {
+    throw err.invalid('AI javobi sxemaga mos kelmadi', { issues: parsed.error.issues.slice(0, 5) });
+  }
+  const out = parsed.data;
+
+  let proposal: { id: string; status: string; warnings: unknown[]; diff: unknown } | null = null;
+  if (out.proposal && out.proposal.ops.length > 0 && aiCtx.planId && aiCtx.snapshot) {
+    const ops = planOps.safeParse(out.proposal.ops);
+    if (!ops.success) {
+      // Domen qoidasiga mos kelmagan taklif rejaga yozilmaydi.
+      await pool.query('insert into chat_messages (user_id, role, content, meta) values ($1,$2,$3,$4)',
+        [ctx.userId, 'assistant', out.reply, JSON.stringify({ proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) })]);
+      return { reply: out.reply, proposal: null, proposalError: 'AI taklifi tekshiruvdan o‘tmadi va qo‘llanmadi.', provider: res.provider, model: res.model };
+    }
+    const capacity = await dailyCapacity(pool, ctx.userId);
+    const created = await createProposal(pool, { userId: ctx.userId, timezone: ctx.timezone, origin: 'ai_chat', dailyCapacityMin: capacity }, {
+      planId: aiCtx.planId, baseVersionId: aiCtx.snapshot.versionId,
+      title: out.proposal.title, summary: out.proposal.summary,
+      rationale: out.proposal.rationale ?? undefined, assumptions: out.proposal.assumptions,
+      evidenceClaimIds: [], sourceIds: [], scope: out.proposal.scope,
+      effectiveFrom: out.proposal.effectiveFrom ?? undefined,
+      ops: ops.data, unverifiedClaims: out.proposal.unverifiedClaims,
+    });
+    proposal = { id: created.id, status: created.status, warnings: created.warnings, diff: created.diff };
+  }
+
+  await pool.query('insert into chat_messages (user_id, role, content, proposal_id, meta) values ($1,$2,$3,$4,$5)',
+    [ctx.userId, 'assistant', out.reply, proposal?.id ?? null, JSON.stringify({ provider: res.provider, model: res.model })]);
+
+  return { reply: out.reply, proposal, provider: res.provider, model: res.model };
+}
+
+export async function weeklyReview(ctx: { userId: string; timezone: string }, planId: string, periodFrom?: IsoDate) {
+  const today = todayIn(ctx.timezone);
+  const from = periodFrom ?? addDays(weekStart(today), -7);
+  const to = addDays(from, 6);
+  const records = await loadOccurrenceRecords(pool, ctx.userId, from, to, planId);
+  // Raqamlar shu yerda hisoblanadi. AI faqat matn yozadi.
+  const stats = summarize(records, from, to, today);
+  const series = weeklySeries(records, from, to, today);
+
+  let narrative: string | null = null;
+  let provider: string | null = null, model: string | null = null;
+  try {
+    const p = aiProvider();
+    const res = await p.complete({
+      system: REVIEW_SYSTEM,
+      messages: [{ role: 'user', content: `<statistika>\n${JSON.stringify({ stats, series }, null, 1)}\n</statistika>` }],
+      jsonSchema: weeklyReviewJsonSchema as never,
+      maxTokens: 1024,
+    });
+    await checkAndCountUsage(pool, ctx.userId, 'review', res.usage);
+    const parsed = weeklyReviewOut.safeParse(res.json ?? { narrative: res.text });
+    if (parsed.success) {
+      narrative = parsed.data.observation ? `${parsed.data.narrative}\n\n${parsed.data.observation}` : parsed.data.narrative;
+      provider = res.provider; model = res.model;
+    }
+  } catch {
+    narrative = null; // AI ishlamasa ham statistika ko'rsatiladi.
+  }
+
+  const saved = await pool.query(
+    `insert into weekly_reviews (user_id, plan_id, period_from, period_to, stats, narrative, ai_provider, ai_model)
+     values ($1,$2,$3,$4,$5,$6,$7,$8)
+     on conflict (user_id, plan_id, period_from) do update
+       set stats=excluded.stats, narrative=excluded.narrative, ai_provider=excluded.ai_provider, ai_model=excluded.ai_model
+     returning id`,
+    [ctx.userId, planId, from, to, JSON.stringify({ stats, series }), narrative, provider, model],
+  );
+  return { id: saved.rows[0].id as string, from, to, stats, series, narrative, aiAvailable: narrative !== null, provider, model };
+}

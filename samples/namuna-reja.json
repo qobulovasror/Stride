@@ -1,0 +1,104 @@
+{
+  "strideImportVersion": 1,
+  "goal": {
+    "title": "Kuch ortishi va barqaror uyqu tartibi",
+    "domain": "exercise",
+    "description": "Namuna reja: uy sharoitida gantel bilan kuch mashqi va barqaror uyqu vaqti.",
+    "outcomeCriterion": "Ikki hafta ichida uchta mashq haftasiga bajariladi va uyqu qaydi kunlik yuritiladi."
+  },
+  "constraints": [
+    { "category": "schedule", "label": "Ish vaqti", "value": "09:00-18:00, ofisda" },
+    { "category": "equipment", "label": "Jihoz", "value": "Gantel juftligi, gimnastika gilami" },
+    { "category": "other", "label": "daily_capacity_min", "value": "90" }
+  ],
+  "phases": [
+    {
+      "stableKey": "boshlangich",
+      "title": "Boshlang'ich ikki hafta",
+      "horizon": "near",
+      "objective": "Tartibni o'rnatish, yuklama oshirmaslik",
+      "transitionCriterion": "Ikki hafta ichida kamida 5 ta mashq qayd etilsa"
+    }
+  ],
+  "actions": [
+    {
+      "stableKey": "ertalabki-kuch-mashqi",
+      "phaseKey": "boshlangich",
+      "title": "Ertalabki kuch mashqi",
+      "domain": "exercise",
+      "purpose": "Kuch va mushak massasini oshirish",
+      "whyForYou": "Uyda faqat gantel bor va daraja boshlang'ich, shuning uchun qisqa va oddiy mashqlar tanlandi.",
+      "howSteps": [
+        { "text": "Isinish: joyida yurish va bo'g'in aylantirish", "quantity": "3 daqiqa" },
+        { "text": "Gantel bilan yelka pressi", "quantity": "3x8" },
+        { "text": "Gantel bilan qator tortish", "quantity": "3x8" },
+        { "text": "Taxta (plank)", "quantity": "3x30 soniya" }
+      ],
+      "plannedQuantity": {
+        "exercises": [
+          { "name": "Yelka pressi", "sets": 3, "reps": 8, "weightKg": 8, "restSec": 90 },
+          { "name": "Qator tortish", "sets": 3, "reps": 8, "weightKg": 10, "restSec": 90 }
+        ]
+      },
+      "durationMin": 20,
+      "equipment": "Gantel juftligi, gilam",
+      "preparation": "Gantellarni kechqurun tayyorlab qo'yish",
+      "minimalVariant": "Faqat yelka pressi 2x8, 7 daqiqa",
+      "scheduleRule": { "kind": "weekly", "days": [1, 3, 5], "time": "07:00", "windowMin": 60 }
+    },
+    {
+      "stableKey": "tez-yurish",
+      "phaseKey": "boshlangich",
+      "title": "Tez yurish",
+      "domain": "exercise",
+      "purpose": "Umumiy chidamlilik",
+      "durationMin": 30,
+      "minimalVariant": "15 daqiqa yurish",
+      "scheduleRule": { "kind": "weekly", "days": [2, 4], "time": "18:30" }
+    },
+    {
+      "stableKey": "uyqu-tayyorgarligi",
+      "phaseKey": "boshlangich",
+      "title": "Kechki uyqu tayyorgarligi",
+      "domain": "sleep",
+      "purpose": "Uyqu vaqtini barqarorlashtirish",
+      "howSteps": [
+        { "text": "Telefonni zaryadga qo'yib, xonadan chiqarish" },
+        { "text": "Chiroqni pasaytirish" }
+      ],
+      "plannedQuantity": { "sleep": { "targetHours": 7.5, "bedtime": "23:00", "wakeTime": "06:30" } },
+      "durationMin": 15,
+      "scheduleRule": { "kind": "daily", "time": "23:00" }
+    },
+    {
+      "stableKey": "nonushta",
+      "phaseKey": "boshlangich",
+      "title": "Nonushta",
+      "domain": "nutrition",
+      "purpose": "Ertalabki mashqdan keyin oqsil olish",
+      "plannedQuantity": { "meals": [{ "name": "Tuxum va non", "portion": 1, "unit": "porsiya" }] },
+      "durationMin": 15,
+      "scheduleRule": { "kind": "daily", "time": "07:30" }
+    },
+    {
+      "stableKey": "bomdod-namozi",
+      "title": "Bomdod namozi",
+      "domain": "spiritual",
+      "purpose": "Foydalanuvchi tanlagan ma'naviy amal",
+      "scheduleRule": { "kind": "date_bound", "slot": "fajr" }
+    }
+  ],
+  "knowledge": [
+    {
+      "title": "Nega haftasiga uch marta",
+      "body": "Boshlang'ich darajada haftasiga uch marta kuch mashqi tiklanish uchun yetarli oraliq qoldiradi. Bu rejalash qarori, klinik tavsiya emas.",
+      "relatedActionKeys": ["ertalabki-kuch-mashqi"]
+    },
+    {
+      "title": "Uyqu va mashq bog'liqligi",
+      "body": "Ertalabki mashq kechagi uyqu yetarli bo'lsa bajariladi. Uyqu yetmasa yengilroq variant tanlanadi.",
+      "relatedActionKeys": ["ertalabki-kuch-mashqi", "uyqu-tayyorgarligi"]
+    }
+  ],
+  "sources": []
+}

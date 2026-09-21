@@ -1,0 +1,222 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { pool, tx } from '../db/pool.js';
+import { authHook, principal } from './util.js';
+import { isoDate } from '../domain/types.js';
+import { addDays, todayIn } from '../domain/dates.js';
+import { attributeSleepDate } from '../domain/sleep.js';
+import { err } from '../domain/errors.js';
+import { loadMeasurements, loadOccurrenceRecords, loadSleepSummary } from '../db/stats-repo.js';
+import { measurementSeries, summarize, weeklySeries } from '../domain/stats.js';
+
+const completionIn = z.object({
+  clientEventId: z.string().min(8).max(100),
+  occurrenceId: z.uuid(),
+  status: z.enum(['done', 'partial', 'skipped', 'rest']),
+  actualPayload: z.record(z.string(), z.unknown()).optional(),
+  difficulty: z.number().int().min(1).max(5).optional(),
+  note: z.string().max(2000).optional(),
+  recordedAt: z.iso.datetime(),
+  deviceId: z.string().max(80).optional(),
+});
+
+const measurementIn = z.object({
+  clientEventId: z.string().min(8).max(100),
+  occurrenceId: z.uuid().optional(),
+  metric: z.string().min(1).max(40),
+  value: z.number(),
+  unit: z.string().min(1).max(20),
+  recordedAt: z.iso.datetime(),
+});
+
+const sleepIn = z.object({
+  clientEventId: z.string().min(8).max(100),
+  startAt: z.iso.datetime(),
+  endAt: z.iso.datetime(),
+  kind: z.enum(['main', 'nap', 'post_fajr']).default('main'),
+  quality: z.number().int().min(1).max(5).optional(),
+  note: z.string().max(1000).optional(),
+});
+
+export async function recordRoutes(app: FastifyInstance) {
+  app.addHook('preHandler', authHook);
+
+  app.get('/v1/today', async (req) => {
+    const p = principal(req);
+    const q = z.object({ date: isoDate.optional(), planId: z.uuid().optional() }).parse(req.query);
+    const date = q.date ?? todayIn(p.timezone);
+    const r = await pool.query(
+      `select o.id, o.occurrence_key, o.action_stable_key, o.scheduled_date, o.scheduled_time, o.status,
+              o.duration_min, o.is_rest, o.moved_count, o.has_conflict, o.plan_id,
+              a.title, a.domain, a.purpose, a.why_for_you, a.why_is_ai_guess, a.how_steps, a.planned_quantity,
+              a.equipment, a.preparation, a.constraint_note, a.minimal_variant, a.tracked_metrics,
+              a.locked_by_user, a.origin_id, a.evidence_claim_ids,
+              (select json_agg(json_build_object('id', e.id, 'status', e.status, 'actualPayload', e.actual_payload,
+                       'difficulty', e.difficulty, 'note', e.note, 'recordedAt', e.recorded_at))
+                 from completion_events e where e.occurrence_id = o.id and e.superseded_by is null) as events
+         from scheduled_occurrences o
+         left join action_definitions a on a.plan_version_id = o.plan_version_id and a.stable_key = o.action_stable_key
+        where o.user_id=$1 and o.scheduled_date=$2 and ($3::uuid is null or o.plan_id=$3)
+        order by o.scheduled_time nulls last, a.title`,
+      [p.userId, date, q.planId ?? null],
+    );
+    const prayer = await pool.query('select * from prayer_times where user_id=$1 and on_date=$2', [p.userId, date]);
+    return { date, occurrences: r.rows, prayerTimes: prayer.rows[0] ?? null };
+  });
+
+  app.get('/v1/occurrences', async (req) => {
+    const p = principal(req);
+    const q = z.object({ from: isoDate, to: isoDate, planId: z.uuid().optional() }).parse(req.query);
+    const r = await pool.query(
+      `select o.*, a.title, a.domain from scheduled_occurrences o
+         left join action_definitions a on a.plan_version_id=o.plan_version_id and a.stable_key=o.action_stable_key
+        where o.user_id=$1 and o.scheduled_date between $2 and $3 and ($4::uuid is null or o.plan_id=$4)
+        order by o.scheduled_date, o.scheduled_time nulls last`,
+      [p.userId, q.from, q.to, q.planId ?? null],
+    );
+    return { occurrences: r.rows };
+  });
+
+  /** Ko'chirish bitta qatorning sanasini o'zgartiradi — yangi qator yaratilmaydi. */
+  app.post('/v1/occurrences/:id/move', async (req) => {
+    const p = principal(req);
+    const { id } = z.object({ id: z.uuid() }).parse(req.params);
+    const body = z.object({ toDate: isoDate, reason: z.string().max(300).optional() }).parse(req.body);
+    const r = await pool.query(
+      `update scheduled_occurrences set scheduled_date=$3, moved_count=moved_count+1, updated_at=now()
+        where id=$1 and user_id=$2 and status='planned' returning *`,
+      [id, p.userId, body.toDate],
+    );
+    if (!r.rows[0]) throw err.conflict('Sessiya topilmadi yoki allaqachon qayd etilgan');
+    return { occurrence: r.rows[0] };
+  });
+
+  app.post('/v1/occurrences/:id/rest', async (req) => {
+    const p = principal(req);
+    const { id } = z.object({ id: z.uuid() }).parse(req.params);
+    const r = await pool.query(
+      `update scheduled_occurrences set is_rest=true, status='rest', updated_at=now()
+        where id=$1 and user_id=$2 returning *`, [id, p.userId],
+    );
+    if (!r.rows[0]) throw err.notFound('Sessiya');
+    return { occurrence: r.rows[0] };
+  });
+
+  /**
+   * Offline navbatdan kelgan yozuvlar. `clientEventId` idempotentlikni ta'minlaydi:
+   * qayta yuborish dublikat yaratmaydi. Zid qayd jim bosilmaydi — to'qnashuv belgilanadi.
+   */
+  app.post('/v1/records/sync', async (req) => {
+    const p = principal(req);
+    const body = z.object({
+      completions: z.array(completionIn).max(200).default([]),
+      measurements: z.array(measurementIn).max(500).default([]),
+      sleepSegments: z.array(sleepIn).max(100).default([]),
+    }).parse(req.body);
+
+    return tx(async (c) => {
+      const applied: string[] = [], duplicates: string[] = [], conflicts: Array<{ occurrenceId: string; events: unknown[] }> = [];
+
+      for (const e of body.completions) {
+        const own = await c.query('select id from scheduled_occurrences where id=$1 and user_id=$2', [e.occurrenceId, p.userId]);
+        if (!own.rows[0]) throw err.notFound(`Sessiya ${e.occurrenceId}`);
+        const ins = await c.query(
+          `insert into completion_events (user_id, occurrence_id, client_event_id, status, actual_payload, difficulty, note, recorded_at, device_id)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+           on conflict (user_id, client_event_id) do nothing returning id`,
+          [p.userId, e.occurrenceId, e.clientEventId, e.status, e.actualPayload ? JSON.stringify(e.actualPayload) : null,
+           e.difficulty ?? null, e.note ?? null, e.recordedAt, e.deviceId ?? null],
+        );
+        if (!ins.rows[0]) { duplicates.push(e.clientEventId); continue; }
+        applied.push(e.clientEventId);
+
+        const others = await c.query(
+          `select id, status, actual_payload, recorded_at, device_id, client_event_id from completion_events
+            where occurrence_id=$1 and superseded_by is null order by recorded_at`, [e.occurrenceId],
+        );
+        if (others.rows.length > 1) {
+          await c.query('update scheduled_occurrences set has_conflict=true, updated_at=now() where id=$1', [e.occurrenceId]);
+          conflicts.push({ occurrenceId: e.occurrenceId, events: others.rows });
+        } else {
+          await c.query('update scheduled_occurrences set status=$2, updated_at=now() where id=$1', [e.occurrenceId, e.status]);
+        }
+      }
+
+      for (const m of body.measurements) {
+        const ins = await c.query(
+          `insert into measurements (user_id, occurrence_id, client_event_id, metric, value, unit, recorded_at, source)
+           values ($1,$2,$3,$4,$5,$6,$7,'session') on conflict (user_id, client_event_id) do nothing returning id`,
+          [p.userId, m.occurrenceId ?? null, m.clientEventId, m.metric, m.value, m.unit, m.recordedAt],
+        );
+        (ins.rows[0] ? applied : duplicates).push(m.clientEventId);
+      }
+
+      for (const s of body.sleepSegments) {
+        const attributed = attributeSleepDate(new Date(s.startAt), new Date(s.endAt), p.timezone);
+        const ins = await c.query(
+          `insert into sleep_segments (user_id, client_event_id, start_at, end_at, kind, attributed_date, quality, note)
+           values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (user_id, client_event_id) do nothing returning id`,
+          [p.userId, s.clientEventId, s.startAt, s.endAt, s.kind, attributed, s.quality ?? null, s.note ?? null],
+        );
+        (ins.rows[0] ? applied : duplicates).push(s.clientEventId);
+      }
+
+      await c.query(
+        `insert into sync_state (user_id, last_push_at, server_data_as_of) values ($1, now(), now())
+         on conflict (user_id) do update set last_push_at=now(), server_data_as_of=now()`, [p.userId],
+      );
+      return { applied, duplicates, conflicts, serverDataAsOf: new Date().toISOString() };
+    });
+  });
+
+  /** To'qnashgan qayddan birini tanlash — ikkinchisi tarixda qoladi. */
+  app.post('/v1/records/resolve-conflict', async (req) => {
+    const p = principal(req);
+    const body = z.object({ occurrenceId: z.uuid(), keepEventId: z.uuid() }).parse(req.body);
+    return tx(async (c) => {
+      const keep = await c.query('select id, status from completion_events where id=$1 and user_id=$2 and occurrence_id=$3',
+        [body.keepEventId, p.userId, body.occurrenceId]);
+      if (!keep.rows[0]) throw err.notFound('Qayd');
+      await c.query(
+        'update completion_events set superseded_by=$1 where occurrence_id=$2 and id <> $1 and superseded_by is null',
+        [body.keepEventId, body.occurrenceId],
+      );
+      await c.query('update scheduled_occurrences set has_conflict=false, status=$2, updated_at=now() where id=$1',
+        [body.occurrenceId, keep.rows[0].status]);
+      return { ok: true };
+    });
+  });
+
+  app.get('/v1/sync/pull', async (req) => {
+    const p = principal(req);
+    const q = z.object({ since: z.iso.datetime().optional() }).parse(req.query);
+    const since = q.since ?? '1970-01-01T00:00:00.000Z';
+    const plans = await pool.query('select * from plans where user_id=$1 and updated_at > $2', [p.userId, since]);
+    const occ = await pool.query('select * from scheduled_occurrences where user_id=$1 and updated_at > $2', [p.userId, since]);
+    const props = await pool.query('select id, plan_id, title, summary, status, scope, effective_from, created_at from change_proposals where user_id=$1 and created_at > $2', [p.userId, since]);
+    await pool.query(`insert into sync_state (user_id, last_pull_at) values ($1, now())
+                      on conflict (user_id) do update set last_pull_at=now()`, [p.userId]);
+    return { serverDataAsOf: new Date().toISOString(), plans: plans.rows, occurrences: occ.rows, proposals: props.rows };
+  });
+
+  app.get('/v1/stats/summary', async (req) => {
+    const p = principal(req);
+    const today = todayIn(p.timezone);
+    const q = z.object({
+      from: isoDate.optional(), to: isoDate.optional(), planId: z.uuid().optional(),
+    }).parse(req.query);
+    const from = q.from ?? addDays(today, -27);
+    const to = q.to ?? today;
+    const records = await loadOccurrenceRecords(pool, p.userId, from, to, q.planId);
+    const summary = summarize(records, from, to, today);
+    const series = weeklySeries(records, from, to, today);
+    const ms = await loadMeasurements(pool, p.userId, from, to);
+    const sleep = await loadSleepSummary(pool, p.userId, from, to);
+    return {
+      summary, series,
+      measurements: ms.map((m) => measurementSeries(m.metric, m.unit, m.points)),
+      sleep,
+      dataScope: { from, to, timezone: p.timezone, unitNote: 'Sessiya soni; qisman bajarish alohida sanaladi.' },
+    };
+  });
+}

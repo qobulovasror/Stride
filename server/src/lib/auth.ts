@@ -1,0 +1,53 @@
+import type { FastifyRequest } from 'fastify';
+import { pool } from '../db/pool.js';
+import { tokenHash } from './crypto.js';
+import { err } from '../domain/errors.js';
+
+export interface Principal {
+  userId: string;
+  timezone: string;
+  kind: 'mobile' | 'mcp';
+  grantId: string;
+  clientId: string | null;
+  scopes: string[];
+}
+
+export const MCP_SCOPES = [
+  'plan:read', 'progress:read', 'sources:read', 'proposal:write', 'record:write',
+] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];
+
+export function bearerOf(req: FastifyRequest): string | null {
+  const h = req.headers.authorization;
+  if (!h || !h.toLowerCase().startsWith('bearer ')) return null;
+  return h.slice(7).trim();
+}
+
+/** Foydalanuvchi faqat token orqali aniqlanadi. Argumentdagi user id hech qachon ishonchli emas. */
+export async function principalFromToken(token: string): Promise<Principal | null> {
+  const r = await pool.query(
+    `select g.id, g.user_id, g.kind, g.client_id, g.scopes, u.timezone
+       from access_grants g join users u on u.id = g.user_id
+      where g.token_hash = $1 and g.revoked_at is null
+        and (g.expires_at is null or g.expires_at > now())
+        and u.deleted_at is null`,
+    [tokenHash(token)],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  void pool.query('update access_grants set last_used_at = now() where id = $1', [row.id]).catch(() => {});
+  return { userId: row.user_id, timezone: row.timezone, kind: row.kind, grantId: row.id, clientId: row.client_id, scopes: row.scopes };
+}
+
+export async function requirePrincipal(req: FastifyRequest): Promise<Principal> {
+  const t = bearerOf(req);
+  if (!t) throw err.forbidden('Token yo‘q');
+  const p = await principalFromToken(t);
+  if (!p) throw err.forbidden('Token yaroqsiz yoki bekor qilingan');
+  return p;
+}
+
+export function requireScope(p: Principal, scope: McpScope) {
+  if (p.kind === 'mobile') return; // mobil hisob egasining to'liq huquqi
+  if (!p.scopes.includes(scope)) throw err.forbidden(`Ruxsat yetarli emas: ${scope}`);
+}
