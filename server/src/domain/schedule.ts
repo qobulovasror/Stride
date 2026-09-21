@@ -18,8 +18,15 @@ export interface GenerateOptions {
   datedSlots?: Record<string, Partial<Record<string, string>>>;
 }
 
+/**
+ * Bosqich shu sanani qamraydimi.
+ * Siyosat: bosqichsiz amal doim generatsiya qilinadi (butun reja davomida takrorlanadi).
+ * Tasdiqlanmagan (`draft`) bosqich esa bajariladigan sessiya yaratmaydi — qoralama
+ * kelajak Bugun ro'yxatiga chiqmasligi kerak.
+ */
 function phaseCovers(phase: PhaseInput | undefined, date: IsoDate): boolean {
   if (!phase) return true;
+  if (phase.status !== 'confirmed') return false;
   if (phase.startsOn && compareDate(date, phase.startsOn) < 0) return false;
   if (phase.endsOn && compareDate(date, phase.endsOn) > 0) return false;
   return true;

@@ -5,6 +5,7 @@ import { createVersion, diffSnapshots, loadSnapshot, regenerateOccurrences } fro
 import { applyOps, normalizeEffectiveFrom, planOps, type OpAuthor, type PlanOp, type Warning } from './plan-ops.js';
 import { err } from './errors.js';
 import { isoDate } from './types.js';
+import { opsToOverrides } from './occurrence-override.js';
 import { todayIn, type IsoDate } from './dates.js';
 
 export const proposalInput = z.object({
@@ -120,7 +121,7 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
         persistence: input.declinePersistence ?? 'once',
       });
       // Rad etish rejani o'zgartirmaydi.
-      return { status: 'rejected' as const, planVersionId: null, warnings: [] as Warning[] };
+      return { status: 'rejected' as const, planVersionId: null, appliedAs: null, warnings: [] as Warning[] };
     }
 
     // Reja qatorini qulflab, bazaviy versiyani tekshiramiz.
@@ -141,9 +142,60 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
 
     const today = todayIn(ctx.timezone);
     const effectiveFrom = normalizeEffectiveFrom(input.effectiveFrom ?? prop.effective_from, today);
+
+    // `today` doirasi reja versiyasini yaratmaydi: faqat shu sanadagi sessiyalarga
+    // chetlanish qo'yiladi. Ertangi va keyingi sessiyalar tegilmaydi.
+    if (prop.scope === 'today') {
+      const overrides = opsToOverrides(ops);
+      let applied = 0;
+      for (const [stableKey, override] of overrides) {
+        const r = await c.query(
+          `update scheduled_occurrences
+              set overrides = $4::jsonb,
+                  cancelled_at = case when $5::boolean then now() else null end,
+                  status = case when $5::boolean then 'skipped' else status end,
+                  updated_at = now()
+            where user_id = $1 and plan_id = $2 and action_stable_key = $3
+              and scheduled_date = $6 and archived_at is null`,
+          [ctx.userId, prop.plan_id, stableKey, JSON.stringify(override),
+           override.cancelled === true, effectiveFrom],
+        );
+        applied += r.rowCount ?? 0;
+      }
+      await c.query(
+        `update change_proposals
+            set status='accepted', decided_at=now(), applied_as='occurrence_override'
+          where id=$1 and status='pending'`,
+        [prop.id],
+      );
+      await audit(c, ctx.userId, ctx.actor, 'proposal.accept.today', 'scheduled_occurrence', prop.id,
+        { date: effectiveFrom, actions: [...overrides.keys()], applied });
+      return {
+        status: 'accepted' as const, planId: prop.plan_id as string, proposalId: prop.id as string,
+        planVersionId: null, appliedAs: 'occurrence_override' as const,
+        effectiveFrom, warnings, regen: { inserted: 0, updated: applied, removed: 0 },
+      };
+    }
+    // `phase_rule` bosqich qoidasini o'zgartiradi: kuchga kirish sanasi bosqich
+    // boshlanishidan (o'tmishga tushmasdan) hisoblanadi.
+    let versionEffectiveFrom = effectiveFrom;
+    if (prop.scope === 'phase_rule') {
+      const touched = new Set(
+        ops.flatMap((o) => ('stableKey' in o ? [o.stableKey] : 'phaseKey' in o ? [o.phaseKey] : [])),
+      );
+      const phaseStarts = after.phases
+        .filter((ph) => touched.has(ph.stableKey)
+          || after.actions.some((a) => touched.has(a.stableKey) && a.phaseKey === ph.stableKey))
+        .map((ph) => ph.startsOn)
+        .filter((d): d is string => Boolean(d));
+      if (phaseStarts.length) {
+        versionEffectiveFrom = normalizeEffectiveFrom(phaseStarts.sort()[0]!, today);
+      }
+    }
+
     const versionId = await createVersion(c, {
       userId: ctx.userId, planId: prop.plan_id, parentVersionId: prop.base_version_id,
-      author, reason: prop.summary, proposalId: prop.id, effectiveFrom,
+      author, reason: prop.summary, proposalId: prop.id, effectiveFrom: versionEffectiveFrom,
       snapshot: after,
     });
 
@@ -155,15 +207,19 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
     if (moved.rowCount !== 1) throw err.stalePlan(prop.base_version_id, current);
 
     await c.query(
-      `update change_proposals set status='accepted', decided_at=now(), resulting_version_id=$2 where id=$1 and status='pending'`,
+      `update change_proposals set status='accepted', decided_at=now(), resulting_version_id=$2,
+              applied_as='plan_version' where id=$1 and status='pending'`,
       [prop.id, versionId],
     );
     const regen = await regenerateOccurrences(c, {
       userId: ctx.userId, planId: prop.plan_id, versionId, snapshot: { ...after, versionId },
-      effectiveFrom,
+      effectiveFrom: versionEffectiveFrom,
     });
     await audit(c, ctx.userId, ctx.actor, 'proposal.accept', 'plan_version', versionId, { proposalId: prop.id, regen });
-    return { status: 'accepted' as const, planId: prop.plan_id as string, proposalId: prop.id as string, planVersionId: versionId, effectiveFrom, warnings, regen };
+    return {
+      status: 'accepted' as const, planId: prop.plan_id as string, proposalId: prop.id as string,
+      planVersionId: versionId, appliedAs: 'plan_version' as const, effectiveFrom, warnings, regen,
+    };
   }).then(async (out) => {
     // Tranzaksiyadan TASHQARIDA: boshqa kutayotgan takliflarni eskirgan deb belgilash.
     // Ichkarida qilinsa, bir vaqtda kelgan ikki tasdiq o'zaro deadlock beradi.

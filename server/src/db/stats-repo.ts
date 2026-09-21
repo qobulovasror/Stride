@@ -17,6 +17,7 @@ export async function loadOccurrenceRecords(
        left join action_definitions a
               on a.plan_version_id = o.plan_version_id and a.stable_key = o.action_stable_key
       where o.user_id = $1
+        and o.archived_at is null
         and ($4::uuid is null or o.plan_id = $4)
         and (o.scheduled_date between $2 and $3 or o.original_date between $2 and $3)`,
     [userId, from, to, planId ?? null],

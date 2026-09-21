@@ -40,3 +40,38 @@ describe('sessiya generatsiyasi', () => {
     expect(phasesNeedingReview(snap, '2026-10-01').map((p) => p.stableKey)).toEqual(['p1']);
   });
 });
+
+/** R5 regressiyasi: tasdiqlanmagan bosqich bajariladigan sessiya yaratmasligi kerak. */
+describe('qoralama bosqich sessiya yaratmaydi', () => {
+  const draftSnap: PlanSnapshot = {
+    planId: '00000000-0000-0000-0000-000000000001',
+    versionId: '00000000-0000-0000-0000-000000000002',
+    versionNo: 1, title: 'T',
+    phases: [{ stableKey: 'kelajak', ordinal: 0, title: 'Ikkinchi oy', horizon: 'mid', startsOn: '2026-09-21', endsOn: '2026-10-21', status: 'draft' }],
+    actions: [{
+      stableKey: 'w2', phaseKey: 'kelajak', title: 'W2', domain: 'exercise', whyIsAiGuess: false,
+      howSteps: [], trackedMetrics: [], evidenceClaimIds: [], lockedByUser: false,
+      scheduleRule: { kind: 'daily', time: '07:00' },
+    }],
+  };
+
+  it('draft bosqichdan sessiya chiqmaydi', () => {
+    expect(generateOccurrences(draftSnap, { from: '2026-09-21', to: '2026-09-25' })).toEqual([]);
+  });
+
+  it('tasdiqlangandan keyin sessiyalar yaratiladi', () => {
+    const confirmed: PlanSnapshot = {
+      ...draftSnap,
+      phases: [{ ...draftSnap.phases[0]!, status: 'confirmed' }],
+    };
+    expect(generateOccurrences(confirmed, { from: '2026-09-21', to: '2026-09-23' })).toHaveLength(3);
+  });
+
+  it('bosqichsiz amal generatsiya qilinadi (siyosat ochiq yozilgan)', () => {
+    const noPhase: PlanSnapshot = {
+      ...draftSnap,
+      actions: [{ ...draftSnap.actions[0]!, phaseKey: undefined }],
+    };
+    expect(generateOccurrences(noPhase, { from: '2026-09-21', to: '2026-09-22' })).toHaveLength(2);
+  });
+});

@@ -247,10 +247,19 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
     }
 
     const include = decisions.includeActionKeys;
+    const phaseKeys = new Set(extraction.phases.map((p) => p.stableKey));
+    // Noma'lum bosqich kaliti jim tashlanmaydi — import to'xtaydi va sabab ko'rsatiladi.
+    const orphan = extraction.actions
+      .filter((a) => a.phaseKey && !phaseKeys.has(a.phaseKey))
+      .map((a) => `${a.stableKey} -> ${a.phaseKey}`);
+    if (orphan.length) {
+      throw err.invalid('Amal mavjud bo\u2018lmagan bosqichga bog\u2018langan', { orphan });
+    }
+
     const actions = extraction.actions
       .filter((a) => !include || include.includes(a.stableKey))
       .map((a) => actionDefinitionInput.parse({
-        stableKey: a.stableKey, phaseKey: undefined, title: a.title, domain: a.domain,
+        stableKey: a.stableKey, phaseKey: a.phaseKey ?? undefined, title: a.title, domain: a.domain,
         purpose: a.purpose ?? undefined, whyForYou: a.whyForYou ?? undefined,
         whyIsAiGuess: a.confidence !== 'from_text',
         howSteps: a.howSteps.map((h) => ({ text: h.text, quantity: h.quantity ?? undefined, note: h.note ?? undefined })),

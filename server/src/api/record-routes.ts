@@ -7,6 +7,7 @@ import { addDays, todayIn } from '../domain/dates.js';
 import { attributeSleepDate } from '../domain/sleep.js';
 import { err } from '../domain/errors.js';
 import { loadMeasurements, loadOccurrenceRecords, loadSleepSummary } from '../db/stats-repo.js';
+import { ensureHorizon } from '../db/horizon.js';
 import { measurementSeries, summarize, weeklySeries } from '../domain/stats.js';
 
 const completionIn = z.object({
@@ -45,11 +46,20 @@ export async function recordRoutes(app: FastifyInstance) {
     const p = principal(req);
     const q = z.object({ date: isoDate.optional(), planId: z.uuid().optional() }).parse(req.query);
     const date = q.date ?? todayIn(p.timezone);
+    // Reja tahrirlanmasa ham sessiyalar oldinga yaratilib turadi (aylanuvchi ufq).
+    await ensureHorizon(pool, { userId: p.userId, today: todayIn(p.timezone), planId: q.planId });
     const r = await pool.query(
-      `select o.id, o.occurrence_key, o.action_stable_key, o.scheduled_date, o.scheduled_time, o.status,
-              o.duration_min, o.is_rest, o.moved_count, o.has_conflict, o.plan_id,
-              a.title, a.domain, a.purpose, a.why_for_you, a.why_is_ai_guess, a.how_steps, a.planned_quantity,
-              a.equipment, a.preparation, a.constraint_note, a.minimal_variant, a.tracked_metrics,
+      `select o.id, o.occurrence_key, o.action_stable_key, o.scheduled_date,
+              coalesce(nullif(o.overrides->>'scheduledTime','') || ':00', o.scheduled_time::text) as scheduled_time,
+              o.status,
+              coalesce((o.overrides->>'durationMin')::int, o.duration_min) as duration_min,
+              o.overrides, (o.overrides is not null) as overridden, o.cancelled_at,
+              o.is_rest, o.moved_count, o.has_conflict, o.plan_id,
+              a.title, a.domain, a.purpose, a.why_for_you, a.why_is_ai_guess, a.how_steps,
+              coalesce(o.overrides->'plannedQuantity', a.planned_quantity) as planned_quantity,
+              a.equipment, a.preparation, a.constraint_note,
+              coalesce(o.overrides->>'minimalVariant', a.minimal_variant) as minimal_variant,
+              a.tracked_metrics,
               a.locked_by_user, a.origin_id, a.evidence_claim_ids,
               (select json_agg(json_build_object('id', e.id, 'status', e.status, 'actualPayload', e.actual_payload,
                        'difficulty', e.difficulty, 'note', e.note, 'recordedAt', e.recorded_at))
@@ -57,6 +67,7 @@ export async function recordRoutes(app: FastifyInstance) {
          from scheduled_occurrences o
          left join action_definitions a on a.plan_version_id = o.plan_version_id and a.stable_key = o.action_stable_key
         where o.user_id=$1 and o.scheduled_date=$2 and ($3::uuid is null or o.plan_id=$3)
+          and o.archived_at is null
         order by o.scheduled_time nulls last, a.title`,
       [p.userId, date, q.planId ?? null],
     );
@@ -67,10 +78,14 @@ export async function recordRoutes(app: FastifyInstance) {
   app.get('/v1/occurrences', async (req) => {
     const p = principal(req);
     const q = z.object({ from: isoDate, to: isoDate, planId: z.uuid().optional() }).parse(req.query);
+    await ensureHorizon(pool, { userId: p.userId, today: todayIn(p.timezone), planId: q.planId });
     const r = await pool.query(
-      `select o.*, a.title, a.domain from scheduled_occurrences o
+      `select o.*, coalesce((o.overrides->>'durationMin')::int, o.duration_min) as duration_min,
+              a.title, a.domain
+         from scheduled_occurrences o
          left join action_definitions a on a.plan_version_id=o.plan_version_id and a.stable_key=o.action_stable_key
         where o.user_id=$1 and o.scheduled_date between $2 and $3 and ($4::uuid is null or o.plan_id=$4)
+          and o.archived_at is null
         order by o.scheduled_date, o.scheduled_time nulls last`,
       [p.userId, q.from, q.to, q.planId ?? null],
     );

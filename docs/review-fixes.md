@@ -82,3 +82,109 @@ yangi hujjatlashtirilgan qiymatlarga moslandi.
 **Qolgan cheklov.** Provayder stub; real tashqi uzatish bajarilmadi.
 `chat_excerpts` doirasi hozircha hech qayerda kontekstga qo'shilmaydi (import parchalari
 AIga qaytarilmaydi), shuning uchun uning "yoqilgan" holati hozir hech narsani ochmaydi.
+
+---
+
+## R3 · P1 — «Faqat bugun» taklifi ertangi amallarni ham o'zgartiradi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/proposal-scope.test.ts`. Tuzatishdan **oldin 4 testdan 2 tasi
+yiqildi**: `scope='today'` bilan qabul qilingan `durationMin=5` ertangi sessiyada ham 5 bo'lib qoldi;
+`today` doirasida yangi amal qo'shish ham o'tib ketdi.
+
+**Ildiz sabab.** `scope` faqat saqlanardi. `decideProposal` har holatda `applyOps` +
+`createVersion` + butun ufqni `regenerateOccurrences` qilardi.
+
+**Qaror — uchta doiraning haqiqiy semantikasi:**
+
+| Doira | Nima bo'ladi | Reja versiyasi |
+|---|---|---|
+| `today` | Faqat `effective_from` sanasidagi sessiyalarga **chetlanish** qo'yiladi | Yaratilmaydi |
+| `future_occurrences` | Amal ta'rifi o'zgaradi, `effective_from` dan sessiyalar qayta hosil bo'ladi | Yangi versiya |
+| `phase_rule` | Xuddi shunday, lekin kuchga kirish sanasi tegishli **bosqich boshidan** (o'tmishga tushmaydi) | Yangi versiya |
+
+`today` doirasida faqat sessiya darajasidagi maydonlar ruxsat etiladi
+(`durationMin`, `plannedQuantity`, `minimalVariant`) va `remove_action` shu kungi sessiyani
+bekor qiladi. Reja tuzilmasini o'zgartiradigan operatsiya tushunarli xato bilan rad etiladi —
+UI yorlig'i emas, domen qoidasi.
+
+**O'zgargan fayllar**
+- `server/src/domain/occurrence-override.ts` — yangi: chetlanish sxemasi, `opsToOverrides`.
+- `server/src/domain/proposal-service.ts` — `today` uchun alohida shox; `phase_rule` uchun
+  bosqich boshidan kuchga kirish.
+- `server/migrations/003_occurrence_overrides.sql` — `overrides`, `cancelled_at`, `archived_at`,
+  `change_proposals.applied_as`.
+- `server/src/api/record-routes.ts`, `server/src/db/stats-repo.ts` — chetlanish o'qishda qo'llanadi.
+- `server/test/integration/proposal-scope.test.ts` — yangi (4 test).
+
+**Test natijasi.** 4/4 o'tdi. Qayd yozilgan sessiya chetlanishdan keyin ham `done` bo'lib qoladi
+va `completion_events` soni o'zgarmaydi.
+
+**Qolgan cheklov.** Mobil UI hali doira tanlash muharririni bermaydi (qo'lda tahrir doim
+`future_occurrences`) — bu R12 bilan birga `docs/backlog.md` §B3 da.
+
+---
+
+## R4 · P1 — Import amalning bosqichga bog'lanishini yo'qotadi · **tuzatildi**
+
+**Tasdiqlash.** `test/unit/import-phase.test.ts` — `phaseKey='month2'` parse'dan keyin
+`undefined` bo'lardi; provayder JSON sxemasida maydon umuman yo'q edi. 3 testdan 2 tasi yiqildi.
+
+**Ildiz sabab.** `extractedAction` zod sxemasida `phaseKey` yo'q edi, shuning uchun
+`planExtraction.parse` uni tashlab yuborardi; `activateImport` esa ochiqcha
+`phaseKey: undefined` yozardi.
+
+**O'zgargan fayllar**
+- `server/src/ai/schemas.ts` — `phaseKey` zodda va provayder JSON sxemasida.
+- `server/src/ai/import-service.ts` — `phaseKey` aktivatsiyaga o'tadi; **noma'lum bosqich
+  kaliti jim tashlanmaydi**, import 400 bilan to'xtaydi va qaysi amal ekanini aytadi.
+- `server/test/unit/import-phase.test.ts`, `server/test/integration/import.test.ts` — yangi testlar.
+
+**Test natijasi.** 3/3 unit + 2/2 integratsiya o'tdi. Ikki bosqichli JSON importidan keyin
+ikkinchi oy amali boshlang'ich davrga chiqmaydi.
+
+---
+
+## R5 · P1 — Qoralama bosqich ham bajariladigan sessiyalar yaratadi · **tuzatildi**
+
+**Tasdiqlash.** `test/unit/schedule.test.ts` ga uchta test qo'shildi; `draft` bosqichdan
+bitta occurrence chiqardi, kutilgani bo'sh ro'yxat.
+
+**Ildiz sabab.** `phaseCovers` faqat sanalarni tekshirardi, `phase.status` ni ko'rmasdi.
+
+**Qaror va siyosat.** `status !== 'confirmed'` bo'lgan bosqich bajariladigan sessiya yaratmaydi.
+**Bosqichsiz amal** (phaseKey yo'q) esa doim generatsiya qilinadi — bu ataylab tanlangan
+siyosat va `schedule.ts` izohida yozilgan; test bilan qotirilgan.
+
+**O'zgargan fayllar**
+- `server/src/domain/schedule.ts` — `phaseCovers` + izoh.
+- `server/test/unit/schedule.test.ts` — 3 yangi test.
+
+**Test natijasi.** draft → 0 sessiya; `confirmed` ga o'tkazilganda → tegishli sessiyalar.
+
+---
+
+## R6 · P1 — Tahrirsiz davom ettirilgan reja dastlabki ufqdan keyin bo'sh qoladi · **tuzatildi**
+
+**Tasdiqlash.** `test/integration/horizon.test.ts`. Reviewdagi ssenariy: vaqtni 35 kun
+oldinga surish. Oldin sessiyalar faqat import sanasidan +28 kungacha bor edi va boshqa
+hech qachon uzaytirilmasdi.
+
+**Ildiz sabab.** `regenerateOccurrences` faqat reja yaratish, import aktivatsiyasi,
+taklif qabuli va rollbackda chaqirilardi; o'qish yo'llari ufqni uzaytirmasdi.
+
+**Qaror.** `ensureHorizonForPlan` — idempotent aylanuvchi ufq:
+- faqat **mavjud eng oxirgi sessiyadan keyingi** sanalar yaratiladi;
+- o'tmish, qayd yozilgan va foydalanuvchi ko'chirgan sessiyalar tegilmaydi;
+- `occurrence_key` unikal bo'lgani uchun takroriy chaqiruv dublikat bermaydi;
+- `/v1/today` va `/v1/occurrences` o'qishlarida chaqiriladi.
+
+**O'zgargan fayllar**
+- `server/src/db/horizon.ts` — yangi.
+- `server/src/api/record-routes.ts` — o'qish yo'llariga ulandi.
+- `server/test/integration/horizon.test.ts` — yangi (4 test).
+
+**Test natijasi.** 4/4 o'tdi: 35 kundan keyin yangi sessiyalar keladi; ikkinchi chaqiruv
+`skipped`; qayd va ko'chirilgan sana saqlanadi.
+
+**Qolgan cheklov.** Ufq o'qishda uzayadi, alohida fon jarayoni yo'q. Ilova uzoq vaqt
+ochilmasa, keyingi ochilishdagi birinchi `/v1/today` so'rovi biroz ko'proq ish qiladi.

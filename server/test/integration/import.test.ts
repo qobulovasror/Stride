@@ -123,3 +123,63 @@ describe('import', () => {
     expect(users.rows[0].n).toBeGreaterThan(0);
   });
 });
+
+/** R4 + R5: import bosqich bog'lanishini saqlaydi va qoralama bosqich sessiya yaratmaydi. */
+describe('import va bosqichlar', () => {
+  const twoPhasePlan = {
+    strideImportVersion: 1,
+    goal: { title: 'Ikki bosqichli reja', domain: 'exercise' },
+    phases: [
+      { stableKey: 'oy1', title: 'Birinchi oy', horizon: 'near', startsOn: '2026-09-21', endsOn: '2026-10-20', status: 'confirmed' },
+      { stableKey: 'oy2', title: 'Ikkinchi oy', horizon: 'mid', startsOn: '2026-10-21', endsOn: '2026-11-20' },
+    ],
+    actions: [
+      { stableKey: 'oson-mashq', phaseKey: 'oy1', title: 'Oson mashq', domain: 'exercise', scheduleRule: { kind: 'daily', time: '07:00' } },
+      { stableKey: 'ogir-mashq', phaseKey: 'oy2', title: 'Og‘ir mashq', domain: 'exercise', scheduleRule: { kind: 'daily', time: '07:00' } },
+    ],
+    knowledge: [], sources: [], constraints: [],
+  };
+
+  it('ikkinchi bosqich amali boshlang‘ich davrga chiqmaydi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const start = await a.inject({
+      method: 'POST', url: '/v1/imports', headers: auth(u),
+      payload: { content: JSON.stringify(twoPhasePlan), mime: 'application/json' },
+    });
+    expect(start.statusCode).toBe(201);
+    // Sxema phaseKey ni yo'qotmaydi.
+    expect(start.json().extraction.actions.map((x: { phaseKey?: string }) => x.phaseKey)).toEqual(['oy1', 'oy2']);
+
+    const act = await a.inject({
+      method: 'POST', url: `/v1/imports/${start.json().importId}/activate`, headers: auth(u),
+      payload: { startOn: '2026-09-21' },
+    });
+    expect(act.statusCode).toBe(200);
+
+    const occ = await pool.query(
+      `select action_stable_key, min(scheduled_date)::text as first_date, count(*)::int as n
+         from scheduled_occurrences where user_id=$1 group by action_stable_key order by 1`,
+      [u.userId],
+    );
+    const byKey = Object.fromEntries(occ.rows.map((r) => [r.action_stable_key, r]));
+    expect(byKey['oson-mashq']?.first_date).toBe('2026-09-21');
+    // `oy2` tasdiqlanmagan (draft) va keyingi oyga tegishli — sessiya yaratilmaydi.
+    expect(byKey['ogir-mashq']).toBeUndefined();
+  });
+
+  it('mavjud bo‘lmagan bosqichga bog‘langan amal jim tashlanmaydi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const bad = { ...twoPhasePlan, actions: [{ ...twoPhasePlan.actions[0], phaseKey: 'yoq-bosqich' }] };
+    const start = await a.inject({
+      method: 'POST', url: '/v1/imports', headers: auth(u),
+      payload: { content: JSON.stringify(bad), mime: 'application/json' },
+    });
+    const act = await a.inject({
+      method: 'POST', url: `/v1/imports/${start.json().importId}/activate`, headers: auth(u), payload: {},
+    });
+    expect(act.statusCode).toBe(400);
+    expect(act.json().message).toMatch(/bosqich/i);
+  });
+});

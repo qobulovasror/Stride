@@ -6,6 +6,8 @@ export const confidenceEnum = z.enum(['from_text', 'ai_guess', 'unclear']);
 
 export const extractedAction = z.object({
   stableKey,
+  /** Amal qaysi bosqichga tegishli. Bo'lmasa — bosqichsiz (butun reja davomida). */
+  phaseKey: stableKey.nullish(),
   title: z.string().min(1).max(200),
   domain: domainEnum,
   purpose: z.string().max(2000).nullish(),
@@ -155,7 +157,9 @@ export const planExtractionJsonSchema = {
         items: {
           type: 'object',
           properties: {
-            stableKey: { type: 'string' }, title: { type: 'string' },
+            stableKey: { type: 'string' },
+            phaseKey: { type: 'string', description: "Amal tegishli bosqichning stableKey'i; bilinmasa qoldirilsin." },
+            title: { type: 'string' },
             domain: { type: 'string', enum: ['exercise', 'nutrition', 'sleep', 'screen', 'spiritual', 'other'] },
             purpose: { type: 'string' }, whyForYou: { type: 'string' },
             howSteps: {
