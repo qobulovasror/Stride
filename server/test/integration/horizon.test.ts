@@ -187,3 +187,77 @@ describe('S4 — ko‘chirilgan sessiya ufqni bloklamaydi', () => {
     expect(row.duration_min).toBe(5);
   });
 });
+
+/**
+ * T1: ufqni uzaytirish reja tahriri emas. Uzoqqa ko'chirilgan sessiya
+ * yangi intervalning kalitlari ichida bo'lmaydi, lekin u arxivlanmasligi kerak.
+ */
+describe('T1 — ufq uzayishi ko‘chirilgan sessiyani arxivlamaydi', () => {
+  it('ko‘chirilgan sessiya archived_at=null bo‘lib qoladi va API javobida ko‘rinadi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    await importSampleJson(u);
+    const today = todayIn(TZ);
+
+    const list = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
+    const occ = (list.json().occurrences as Array<{ id: string; action_stable_key: string }>)
+      .find((o) => o.action_stable_key === 'nonushta')!;
+    const farDate = addDays(today, 71);
+    await a.inject({
+      method: 'POST', url: `/v1/occurrences/${occ.id}/move`, headers: auth(u), payload: { toDate: farDate },
+    });
+
+    // Vaqt oldinga surildi: qamrov farDate dan oldin tugaydi, shuning uchun
+    // yangi interval ko'chirilgan sessiyaning kalitini o'z ichiga olmaydi.
+    const later = addDays(today, 35);
+    await ensureHorizon(pool, { userId: u.userId, today: later });
+
+    const row = await pool.query(
+      'select scheduled_date::text as d, original_date::text as o, archived_at, moved_count from scheduled_occurrences where id=$1',
+      [occ.id],
+    );
+    expect(row.rows[0].archived_at).toBeNull();
+    expect(row.rows[0].d).toBe(farDate);
+    expect(row.rows[0].o).toBe(today);
+    expect(row.rows[0].moved_count).toBe(1);
+
+    // API javobi `archived_at is null` bilan filtrlaydi — sessiya ko'rinishi kerak.
+    const range = await a.inject({
+      method: 'GET', url: `/v1/occurrences?from=${farDate}&to=${farDate}`, headers: auth(u),
+    });
+    const ids = (range.json().occurrences as Array<{ id: string }>).map((o) => o.id);
+    expect(ids).toContain(occ.id);
+
+    // Ufq uzayishining o'z vazifasi ham bajarilgan bo'lsin.
+    const daily = await pool.query(
+      `select count(*)::int as n from scheduled_occurrences
+        where user_id=$1 and action_stable_key='uyqu-tayyorgarligi'
+          and scheduled_date between $2 and $3 and archived_at is null`,
+      [u.userId, addDays(later, 1), addDays(later, 28)],
+    );
+    expect(daily.rows[0].n).toBeGreaterThan(20);
+  });
+
+  it('reja tahriri esa olib tashlangan amalning kelajakdagi sessiyalarini arxivlaydi', async () => {
+    const a = await testApp();
+    const u = await newUser(TZ);
+    const { planId, planVersionId } = await importSampleJson(u);
+    const today = todayIn(TZ);
+
+    const { createProposal } = await import('../../src/domain/proposal-service.js');
+    const prop = await createProposal(pool, { userId: u.userId, timezone: TZ, origin: 'ai_chat' }, {
+      planId, baseVersionId: planVersionId, title: 'Nonushtani olib tashlash', summary: 'x',
+      assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
+      ops: [{ op: 'remove_action', stableKey: 'nonushta', reason: 'kerak emas' }],
+      unverifiedClaims: [],
+    });
+    await a.inject({ method: 'POST', url: `/v1/proposals/${prop.id}/decide`, headers: auth(u), payload: { decision: 'accept' } });
+
+    const future = await pool.query(
+      `select count(*)::int as n from scheduled_occurrences
+        where user_id=$1 and action_stable_key='nonushta' and scheduled_date > $2 and archived_at is null`,
+      [u.userId, today],
+    );
+    expect(future.rows[0].n).toBe(0);
+  });
+});

@@ -77,15 +77,71 @@ class LocalDb {
 
   // -------------------------------------------------------- occurrences
 
+  /// Qisqa (tafsilotsiz) javobda yangilanadigan ustunlar. Qolganlari keshda qoladi.
+  static const _summaryColumns = [
+    'plan_id', 'action_stable_key', 'scheduled_date', 'scheduled_time', 'duration_min',
+    'status', 'title', 'domain', 'is_rest', 'has_conflict', 'moved_count',
+  ];
+
+  Future<void> _put(DatabaseExecutor t, ActionOccurrence o) async {
+    final row = o.toCache();
+    if (o.detailed) {
+      await t.insert('occurrences', row, conflictAlgorithm: ConflictAlgorithm.replace);
+      return;
+    }
+    // Tafsilotsiz javob mavjud qatorning yo'riqnomasi, miqdori va qaydlarini o'chirmaydi.
+    final n = await t.update('occurrences', {for (final k in _summaryColumns) k: row[k]},
+        where: 'id = ?', whereArgs: [o.id]);
+    if (n == 0) await t.insert('occurrences', row, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   Future<void> cacheOccurrences(List<ActionOccurrence> list, {String? forDate}) async {
     await db.transaction((t) async {
       if (forDate != null) {
         await t.delete('occurrences', where: 'scheduled_date = ?', whereArgs: [forDate]);
       }
       for (final o in list) {
-        await t.insert('occurrences', o.toCache(), conflictAlgorithm: ConflictAlgorithm.replace);
+        await _put(t, o);
       }
     });
+  }
+
+  /// Muvaffaqiyatli server javobini oraliqning lokal holati bilan moslaydi:
+  /// javobda yo'q sessiyalar keshdan chiqadi. `keepIds` — navbatdagi qayd yoki
+  /// qoralama bog'langan sessiyalar; ular o'chirilmaydi.
+  Future<void> syncRange(
+    String from, String to, List<ActionOccurrence> list, {
+    Set<String> keepIds = const {},
+  }) async {
+    await db.transaction((t) async {
+      final fresh = list.map((o) => o.id).toSet();
+      final existing = await t.query('occurrences',
+          columns: ['id'], where: 'scheduled_date between ? and ?', whereArgs: [from, to]);
+      final stale = existing
+          .map((e) => e['id'] as String)
+          .where((id) => !fresh.contains(id) && !keepIds.contains(id))
+          .toList();
+      if (stale.isNotEmpty) {
+        await t.delete('occurrences',
+            where: 'id in (${List.filled(stale.length, '?').join(',')})', whereArgs: stale);
+      }
+      for (final o in list) {
+        await _put(t, o);
+      }
+    });
+  }
+
+  /// Lokal ishi tugamagan sessiyalar: navbatdagi qayd yoki saqlangan qoralama.
+  Future<Set<String>> busyOccurrenceIds() async {
+    final out = <String>{};
+    for (final r in await db.query('outbox', columns: ['payload'])) {
+      final p = jsonDecode(r['payload'] as String);
+      if (p is Map && p['occurrenceId'] is String) out.add(p['occurrenceId'] as String);
+    }
+    for (final r in await db.query('session_drafts', columns: ['occurrence_id'])) {
+      out.add(r['occurrence_id'] as String);
+    }
+    return out;
   }
 
   Future<List<ActionOccurrence>> occurrencesFor(String date) async {

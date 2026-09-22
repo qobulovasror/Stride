@@ -55,7 +55,7 @@ class Repository {
         final list = (r['occurrences'] as List)
             .map((e) => ActionOccurrence.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList();
-        await db.cacheOccurrences(list, forDate: date);
+        await db.syncRange(date, date, list, keepIds: await db.busyOccurrenceIds());
         _online = true;
         _lastSyncedAt = DateTime.now();
         await db.set('last_sync', _lastSyncedAt!.toIso8601String());
@@ -73,7 +73,9 @@ class Repository {
       final list = (r['occurrences'] as List)
           .map((e) => ActionOccurrence.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
-      await db.cacheOccurrences(list);
+      // Muvaffaqiyatli javob shu oraliqning haqiqati: serverda yo'q sessiya
+      // keshdan ham, eslatmadan ham chiqadi (lokal ishi tugamaganlari qoladi).
+      await db.syncRange(from, to, list, keepIds: await db.busyOccurrenceIds());
       _online = true;
     } on ApiException catch (e) {
       _online = !e.isOffline;

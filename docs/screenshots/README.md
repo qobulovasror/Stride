@@ -40,3 +40,9 @@ Ssenariy: `pm clear` bilan bo'sh lokal baza → serverda **faqat ertangi** amal
 | `15-s6-reminders-scheduled.png` | Sozlamalar › Eslatmalar: "Rejalashtirilgan signallar: 1" — bugun amal bo'lmasa ham |
 | `16-s6-today-empty.png` | Bugun ekrani bo'sh ("Bugunga rejalangan amal yo'q") — signal bugungi keshdan kelmagan |
 | `17-s6-reminder-fired.png` | 00:11 da fonda kelgan bildirishnoma: "Ertangi tungi amal · 00:20 · 10 daqiqa" |
+
+## T2 (2026-09-22)
+
+| Fayl | Nima ko'rsatadi |
+|---|---|
+| `18-t2-offline-details.png` | Eslatma sinxronidan **keyin**, tarmoq o'chirilgan holatda amal tafsilotlari (qadamlar, jihoz, yengilroq variant) keshda saqlanib qolgan |

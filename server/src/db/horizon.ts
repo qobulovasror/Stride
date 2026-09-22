@@ -60,6 +60,8 @@ export async function ensureHorizonForPlan(
   const regen = await regenerateOccurrences(c, {
     userId: args.userId, planId: args.planId, versionId, snapshot,
     effectiveFrom: from, horizonDays: Math.max(0, diffDays(target, from)),
+    // Ufqni uzaytirish reja tahriri emas: mavjud sessiyalar arxivlanmaydi.
+    archiveStale: false,
   });
   return { planId: args.planId, from, to: target, inserted: regen.inserted, skipped: false };
 }

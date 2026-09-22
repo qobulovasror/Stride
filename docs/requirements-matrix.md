@@ -39,7 +39,7 @@ Sana: 2026-09-21 · Holatlar: **bajarilgan** · **qisman** · **tashqi shartga b
 | F5.3 | Qabul qilish atomar yangi versiya yaratadi | `tx()` + optimistik `WHERE current_version_id = base` | `proposal.test.ts` "qabul qilish atomar…" | bajarilgan |
 | F5.4 | Eskirgan versiyadagi taklif to'qnashuv beradi | `err.stalePlan` 409 + o'qishda qayta hisoblash | `proposal.test.ts` "eskirgan taklif…", "bir vaqtda ikki tasdiq" | bajarilgan |
 | F5.5 | Rollback tarixiy qaydlarni o'chirmaydi | `rollbackToVersion` yangi versiya yaratadi | `proposal.test.ts` "rollback tarixiy bajarish qaydlarini o'chirmaydi" | bajarilgan |
-| F6.1 | Saqlangan reja offline o'qiladi | `LocalDb.occurrencesFor` + `Repository.today` | `local_db_test.dart`, `today_widget_test.dart` "offline holati…" | bajarilgan |
+| F6.1 | Saqlangan reja offline o'qiladi | `LocalDb.occurrencesFor` + `Repository.today`; kesh serverdagi holat bilan `LocalDb.syncRange` orqali moslanadi (T3), qisqa javob tafsilotlarni o'chirmaydi (T2) | `local_db_test.dart`, `occurrence_cache_test.dart` (5), `today_widget_test.dart` "offline holati…" | bajarilgan |
 | F6.2 | Sessiya/qayd ilova qayta ochilganda tiklanadi | `session_drafts` | `local_db_test.dart` "sessiya qoralamasi…" (haqiqiy fayl, qayta ochish) | bajarilgan |
 | F6.3 | Navbatdagi yozuv qayta yuborilganda dublikat bo'lmaydi | `unique(user_id, client_event_id)` | `sync.test.ts` "qayta yuborilgan navbat…", `local_db_test.dart` | bajarilgan |
 | F6.4 | Zid qaydlar jim bosilmaydi | `has_conflict` + `ConflictSheet` + `/records/resolve-conflict` | `sync.test.ts` "zid qaydlar…", `today_widget_test.dart` | bajarilgan |

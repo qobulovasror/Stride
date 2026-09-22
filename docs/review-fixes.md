@@ -678,3 +678,125 @@ tekshirilayotgan narsa hamon **mashq (`health_records`) sessiyasi** yozilgandagi
 
 **Natija:** server `135/135`, mobil `48/48`, `tsc --noEmit` va `flutter analyze` toza
 (seshanba kuni qayta yurgizildi).
+
+# Uchinchi review tuzatishlari (`stride-code-review-round3.md`)
+
+3 ta topilma (T1–T3). Har biri uchun avval xatoni ko'rsatadigan regressiya yozildi,
+keyin tuzatildi. Integratsiya testlari faqat ajratilgan Docker test bazasida
+(`stride-postgres`, 55432-port) yurgizildi — foydalanuvchining o'z bazasiga tegilmadi.
+
+## T1 · P1 — Ufqni uzaytirish ko'chirilgan sessiyani arxivlardi · **tuzatildi**
+
+**Tasdiqlash.** `horizon.test.ts` › "ko'chirilgan sessiya archived_at=null bo'lib qoladi"
+yiqildi: `expected 2026-09-21T19:24:44.827Z to be null`. Review haq edi, mavjud testlar
+faqat `scheduled_date` va `moved_count` ni tekshirgani uchun buni ko'rsatmasdi.
+
+**Ildiz sabab.** `regenerateOccurrences` ikki ishni bitta funksiyada bajarardi:
+(1) yangi sessiyalarni yaratish, (2) rejadan chiqqanlarini arxivlash. Arxivlash sharti
+`scheduled_date >= effectiveFrom` edi, kalitlar esa **asl sanadan** tuziladi. Shuning uchun
+uzoqqa ko'chirilgan sessiya (asl sanasi interval tashqarisida, ko'chirilgan sanasi ichida)
+yangi kalitlar ro'yxatiga tushmasdi va arxivlanardi. Ufqni uzaytirish esa umuman
+reja tahriri emas — u hech narsani arxivlamasligi kerak.
+
+**Qaror.**
+- `regenerateOccurrences(..., archiveStale)` — ufq yo'li (`ensureHorizonForPlan`) `false` beradi:
+  qamrovning o'sishi hech qachon arxivlamaydi.
+- Arxivlash sharti `original_date >= effectiveFrom` ga o'tkazildi — kalit qaysi sanadan
+  tuzilgan bo'lsa, tanlov ham o'sha sana bo'yicha.
+
+**O'zgargan fayllar:** `server/src/db/plan-repo.ts`, `server/src/db/horizon.ts`.
+
+**Test:** `horizon.test.ts` — 2 yangi test: ko'chirilgan sessiya `archived_at=null` bo'lib qoladi,
+`/v1/occurrences` javobida ko'rinadi, asl sanasi va `moved_count` saqlanadi, ayni vaqtda
+yangi kundalik sessiyalar ham yaratiladi; nazorat testi: **reja tahriri** olib tashlangan
+amalning kelajakdagi sessiyalarini hamon arxivlaydi.
+
+## T2 · P1 — Interval javobi keshdagi tafsilotlarni o'chirardi · **tuzatildi**
+
+**Tasdiqlash.** `mobile/test/occurrence_cache_test.dart` › "qisqa interval javobi bugungi
+sessiyaning tafsilotlarini o'chirmaydi" yiqildi (`how_steps` bo'sh qoldi). Server tomonda
+`occurrence-range.test.ts` eski kod bilan yiqilardi: `interval javobida 'how_steps' yo'q`.
+
+**Ildiz sabab.** `/v1/occurrences` faqat `o.*`, `title`, `domain` qaytarardi.
+`buildReminderSyncPlan` shu yo'lni ishlatadi, `cacheOccurrences` esa
+`ConflictAlgorithm.replace` bilan to'liq qatorni almashtirardi — natijada eslatmalarni
+yangilash bugungi sessiyaning yo'riqnomasi, miqdori, maqsadi, manbasi va qaydlarini
+lokal keshdan o'chirardi.
+
+**Qaror.**
+- Serverda **yagona to'liq proyeksiya** (`OCCURRENCE_SELECT`) — `/v1/today` ham,
+  `/v1/occurrences` ham aynan bir xil maydonlarni qaytaradi (chetlanishlar bilan birga).
+- Mobil tomonda himoya: `ActionOccurrence.detailed` (javobda `how_steps`/`purpose` bormi)
+  va `LocalDb._put` — tafsilotsiz javob faqat jadval ustunlarini yangilaydi, qolganini
+  tegmaydi. Bu eski server bilan yangi ilova holatini ham qoplaydi.
+
+**O'zgargan fayllar:** `server/src/api/record-routes.ts`, `mobile/lib/domain/models.dart`,
+`mobile/lib/data/local_db.dart`.
+
+**Test:** `server/test/integration/occurrence-range.test.ts` (2) —
+interval javobida `how_steps`, `planned_quantity`, `purpose`, `origin_id`, `events` bor va
+`/v1/today` bilan mos; chetlanish interval javobida ham qo'llanadi.
+`mobile/test/occurrence_cache_test.dart` (2) — qisqa javob tafsilotlarni o'chirmaydi;
+faqat intervaldan kelgan ertangi sessiya ham tafsilotli.
+
+## T3 · P1 — Serverda olib tashlangan sessiya lokal eslatmada qolardi · **tuzatildi**
+
+**Tasdiqlash.** `occurrence_cache_test.dart` › "serverda olib tashlangan sessiya keshdan va
+eslatmadan chiqadi" yiqildi: muvaffaqiyatli bo'sh javobdan keyin ham eski sessiya keshda
+qolib, eslatma rejasiga qaytadan kirardi.
+
+**Ildiz sabab.** `Repository.range` faqat qo'shar/almashtirar, javobda yo'q qatorlarni
+o'chirmasdi; qaytariladigan ro'yxat esa server javobi emas, butun lokal oraliq edi.
+
+**Qaror.** `LocalDb.syncRange(from, to, list, keepIds)` — muvaffaqiyatli javob shu oraliqning
+haqiqati: javobda yo'q sessiyalar keshdan chiqadi. `keepIds` = `busyOccurrenceIds()`
+(navbatdagi qaydlar va saqlangan qoralamalar bog'langan sessiyalar) — ular o'chirilmaydi.
+Tarmoq xatosida reconcile umuman bajarilmaydi, kesh tegilmaydi. `Repository.today` ham
+shu yo'ldan o'tadi (ilgari kun bo'yicha to'liq `delete` qilardi).
+`Reminders.sync` rejada yo'q pending signalni bekor qilgani uchun OS darajasidagi eski
+signal ham o'chadi.
+
+**O'zgargan fayllar:** `mobile/lib/data/local_db.dart`, `mobile/lib/data/repository.dart`.
+
+**Test:** `occurrence_cache_test.dart` (3) — olib tashlangan sessiya keshdan ham, eslatma
+rejasidan ham chiqadi; tarmoq xatosida kesh saqlanadi; navbatdagi qayd va qoralama
+bog'langan sessiya o'chirilmaydi (`outbox` va `session_drafts` ham joyida qoladi).
+
+## Uchinchi tur yakuni
+
+| Topilma | Daraja | Holat | Dalil |
+|---|---|---|---|
+| T1 · Ufq uzayishi ko'chirilgan sessiyani arxivlashi | P1 | tuzatildi | `horizon.test.ts` (2 yangi) |
+| T2 · Interval javobi tafsilotlarni o'chirishi | P1 | tuzatildi | `occurrence-range.test.ts` (2), `occurrence_cache_test.dart` (2) |
+| T3 · Serverda yo'q sessiyaning eslatmada qolishi | P1 | tuzatildi | `occurrence_cache_test.dart` (3) |
+
+**Testlar:** server `139` (135 → 139), mobil `53` (48 → 53).
+`tsc --noEmit` va `flutter analyze` toza.
+
+### Qurilmadagi tekshiruv (emulator-5554, 2026-09-22)
+
+**T2 — bajarildi.** Yangi APK, toza o'rnatish, hisobda bugungi tafsilotli mashq
+(`howSteps`, `plannedQuantity`, jihoz, yengilroq variant) va ertangi amal:
+- ilova ochildi, eslatmalar sinxronlandi (interval yo'li ishladi), so'ng **tarmoq
+  o'chirildi** — amal tafsiloti hamon lokal keshdan to'liq ko'rindi:
+  "1. Yelka pressi · Rejada: 3x8", "2. Tortilish · 3x6", "Jihoz: Gantel",
+  "Yengilroq variant" (`docs/screenshots/18-t2-offline-details.png`).
+  Bu holatda server hali **eski qisqa** javobni qaytarardi — ya'ni mobil himoya
+  (`detailed` + `_put`) qurilmada ishladi.
+- server yangi kod bilan qayta ishga tushirilgandan keyin lokal bazada faqat
+  intervaldan keladigan kunlar ham to'liq bo'ldi:
+  `2026-09-23|[{"text":"Yelka pressi","quantity":"3x8"}…]|Yelka kuchini oshirish`
+  (avval `[]` edi).
+
+**T3 — bajarildi.** `POST /v1/plans/:id/edit` bilan ertangi amal rejadan olib tashlandi
+(serverda `/v1/occurrences` javobida yo'q). Ilova oddiy fonga qo'yilib qaytarilgandan keyin:
+- lokal bazada `ertangi-amal` qatori yo'q (faqat `bugungi-mashq` qoldi),
+- OS darajasida uning signali bekor qilingan: `dumpsys alarm` da `07:50` yozuvi yo'qoldi,
+  qolgan kundalik signallar joyida.
+
+**Qurilmada bajarilmagan:** T1 — u faqat serverdagi SQL xulqi, haqiqiy PostgreSQL
+integratsiya testi bilan qoplangan. Emulator sinov davomida bir marta yana sekinlashdi
+("failed to attach", splash 30 soniya); shu oynada ilova jarayoni o'ldi va signallar
+qayta yozilmadi. Emulator o'ziga kelgach oddiy ishga tushirishda signallar qayta
+yozildi — bu emulator holati, kod xulqi emas. Oldingi ochiq bandlar (real AI kaliti,
+real MCP mijozi, TalkBack, boot/batareya, release imzo) o'zgarmadi.

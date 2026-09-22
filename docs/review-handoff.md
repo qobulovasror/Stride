@@ -16,9 +16,10 @@ Sana: 2026-09-21 · Branch: `main` · Holat: **review uchun ichki versiya, produ
 > qo'shimcha xato ham topildi (qisman tahrir maydonlarni tozalab ketishi; ruxsat
 > "so'ralmagan"ni "rad etilgan" deb ko'rsatishi) — ular ham tuzatildi.
 >
-> Testlar: server **135** (74 → 122 → 135), mobil **48** (31 → 44 → 48).
-> Oxirgi yurish: 2026-09-22, 135/135 va 48/48 o'tdi. O'sha yurishda kalendarga bog'liq
-> 4 ta test topildi va sanadan mustaqil qilindi (`docs/review-fixes.md`, oxirgi bo'lim).
+> Testlar: server **139** (74 → 122 → 135 → 139), mobil **53** (31 → 44 → 48 → 53).
+> Oxirgi yurish: 2026-09-22, 139/139 va 53/53 o'tdi. Uchinchi review topilmalari
+> (T1–T3) tuzatildi; o'sha kuni kalendarga bog'liq 4 ta test ham sanadan mustaqil
+> qilindi (`docs/review-fixes.md`).
 > Migratsiyalar: `002`–`005`. Mobil SQLite schema v2.
 
 ---
@@ -107,7 +108,7 @@ OK — MCP protokoli, OAuth va vositalar ishladi.
 ```bash
 cd server && npm run typecheck && npm test
 # tsc --noEmit: xatosiz
-# vitest: 135 passed (6 unit fayl, 15 integratsiya fayl)
+# vitest: 139 passed (6 unit fayl, 16 integratsiya fayl)
 
 cd ../mobile && flutter analyze && flutter test
 # analyze: No issues found

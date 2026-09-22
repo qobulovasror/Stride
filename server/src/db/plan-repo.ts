@@ -111,7 +111,13 @@ export async function createVersion(c: PoolClient, a: CreateVersionArgs): Promis
  */
 export async function regenerateOccurrences(
   c: PoolClient,
-  args: { userId: string; planId: string; versionId: string; snapshot: PlanSnapshot; effectiveFrom: IsoDate; horizonDays?: number },
+  args: {
+    userId: string; planId: string; versionId: string; snapshot: PlanSnapshot;
+    effectiveFrom: IsoDate; horizonDays?: number;
+    /** Reja tahririda `true`: rejadan chiqqan sessiyalar arxivlanadi.
+     *  Ufqni uzaytirishda `false` — qamrov o'sishi hech narsani arxivlamaydi. */
+    archiveStale?: boolean;
+  },
 ): Promise<{ inserted: number; updated: number; removed: number }> {
   const to = addDays(args.effectiveFrom, args.horizonDays ?? HORIZON_DAYS);
   const slots = await loadDatedSlots(c, args.userId, args.effectiveFrom, to);
@@ -143,11 +149,13 @@ export async function regenerateOccurrences(
 
   // Rejadan chiqarilgan amallarning kelajakdagi, qaydsiz sessiyalari ARXIVLANADI
   // (jismonan o'chirilmaydi): offline qurilma shu sessiyaga qayd yozgan bo'lishi mumkin.
-  const del = await c.query(
+  // Tanlov `original_date` bo'yicha: kalitlar ham asl sanadan tuziladi, shuning uchun
+  // uzoqqa ko'chirilgan sessiya (asl sanasi interval tashqarisida) tegilmaydi.
+  const del = args.archiveStale === false ? { rowCount: 0 } : await c.query(
     `update scheduled_occurrences o
         set archived_at = now(), updated_at = now()
       where o.user_id = $1 and o.plan_id = $2
-        and o.scheduled_date >= $3 and o.status = 'planned' and o.archived_at is null
+        and o.original_date >= $3 and o.status = 'planned' and o.archived_at is null
         and not (o.occurrence_key = any($4::text[]))
         and not exists (select 1 from completion_events e where e.occurrence_id = o.id)`,
     [args.userId, args.planId, args.effectiveFrom, keys],

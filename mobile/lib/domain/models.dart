@@ -28,6 +28,7 @@ class ActionOccurrence {
     this.hasConflict = false,
     this.movedCount = 0,
     this.events = const [],
+    this.detailed = true,
   });
 
   final String id;
@@ -55,6 +56,10 @@ class ActionOccurrence {
   final bool hasConflict;
   final int movedCount;
   final List<Map<String, dynamic>> events;
+
+  /// Javob to'liq sessiya ko'rinishimi. Qisqa javob (eski server) keshdagi
+  /// yo'riqnoma, miqdor va qaydlarni o'chirib yubormasligi kerak.
+  final bool detailed;
 
   bool get isRecorded => events.isNotEmpty;
 
@@ -97,6 +102,7 @@ class ActionOccurrence {
         hasConflict: j['has_conflict'] == true,
         movedCount: j['moved_count'] as int? ?? 0,
         events: _list(j['events']),
+        detailed: j.containsKey('how_steps') || j.containsKey('purpose'),
       );
 
   Map<String, dynamic> toCache() => {
