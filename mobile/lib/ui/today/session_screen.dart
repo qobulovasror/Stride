@@ -29,6 +29,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Timer? _restTimer;
   int _restLeft = 0;
+  Timer? _noteDebounce;
+  bool _saving = false;
+
+  /// Server bilan bir xil chegara (`completion_events.note`): uzun izoh qaydni rad ettirmasin.
+  static const noteMax = 2000;
 
   @override
   void initState() {
@@ -39,6 +44,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   void dispose() {
     _restTimer?.cancel();
+    _noteDebounce?.cancel();
     _noteCtrl.dispose();
     super.dispose();
   }
@@ -52,10 +58,20 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       _noteCtrl.text = existing?.note ?? '';
       _loading = false;
     });
+    // Izoh ham qoralamaga yoziladi: ekrandan chiqilsa yo'qolmaydi.
+    _noteCtrl.addListener(() {
+      _noteDebounce?.cancel();
+      _noteDebounce = Timer(const Duration(milliseconds: 400), () {
+        final d = _draft;
+        if (d != null && mounted && !_saving) _persist(d.copyWith(note: _noteCtrl.text));
+      });
+    });
     if (existing == null) await db.saveDraft(_draft!);
   }
 
   Future<void> _persist(SessionDraft d) async {
+    // Yakunlangan sessiya qoralamasi qayta yozilmasin (ghost draft).
+    if (_saving || !mounted) return;
     setState(() => _draft = d);
     await ref.read(localDbProvider).saveDraft(d);
   }
@@ -78,15 +94,24 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   }
 
   Future<void> _finish(String status) async {
+    // Ikki marta bosish ikki xil qayd (va soxta to'qnashuv) yaratmasin.
+    if (_saving) return;
+    setState(() => _saving = true);
+    _noteDebounce?.cancel();
     final d = _draft!;
     final payload = _buildPayload(d);
-    await ref.read(repositoryProvider).recordCompletion(
-          occurrenceId: widget.occurrence.id,
-          status: status,
-          actualPayload: payload,
-          difficulty: _difficulty,
-          note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-        );
+    try {
+      await ref.read(repositoryProvider).recordCompletion(
+            occurrenceId: widget.occurrence.id,
+            status: status,
+            actualPayload: payload,
+            difficulty: _difficulty,
+            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+          );
+    } catch (_) {
+      if (mounted) setState(() => _saving = false);
+      rethrow;
+    }
     ref.invalidate(todayOccurrencesProvider(ref.read(selectedDateProvider)));
     ref.invalidate(syncStatusProvider);
     ref.invalidate(sessionDraftsProvider);
@@ -145,32 +170,36 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               'exercise' => _ExerciseBody(
                   occurrence: o, draft: _draft!, onChanged: _persist,
                   restLeft: _restLeft, onRest: _startRest),
-              'sleep' => _SleepBody(occurrence: o),
+              'sleep' => _SleepBody(occurrence: o, draft: _draft!, onChanged: _persist),
               'nutrition' => _NutritionBody(occurrence: o, draft: _draft!, onChanged: _persist),
               'spiritual' => _SpiritualBody(occurrence: o),
               _ => _GenericBody(occurrence: o),
             },
             const SizedBox(height: Space.lg),
             const SectionTitle(S.difficulty),
-            _DifficultyPicker(value: _difficulty, onChanged: (v) => setState(() => _difficulty = v)),
+            _DifficultyPicker(value: _difficulty, onChanged: (v) {
+              setState(() => _difficulty = v);
+              _persist(_draft!.copyWith(difficulty: v, clearDifficulty: v == null));
+            }),
             const SizedBox(height: Space.lg),
             TextField(
               controller: _noteCtrl,
               maxLines: 3,
+              maxLength: noteMax,
               decoration: const InputDecoration(labelText: S.note, alignLabelWithHint: true),
             ),
             const SizedBox(height: Space.xl),
-            FilledButton(onPressed: () => _finish('done'), child: const Text(S.finish)),
+            FilledButton(onPressed: _saving ? null : () => _finish('done'), child: const Text(S.finish)),
             const SizedBox(height: Space.sm),
             // Yarim bajarilgan ish to'liq bajarilgan deb ko'rsatilmaydi.
             OutlinedButton(
-              onPressed: () => _finish('partial'),
+              onPressed: _saving ? null : () => _finish('partial'),
               style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(Space.minTarget)),
               child: const Text(S.savePartial),
             ),
             const SizedBox(height: Space.sm),
             TextButton(
-              onPressed: () => _finish('skipped'),
+              onPressed: _saving ? null : () => _finish('skipped'),
               child: const Text(S.skipped),
             ),
             const SizedBox(height: Space.sm),
@@ -366,15 +395,29 @@ class _ExerciseCardState extends State<_ExerciseCard> {
 
 /// Uyqu: kechki tayyorgarlik va ertalabki qayd. Yarim tundan o'tadi va bo'laklanadi.
 class _SleepBody extends ConsumerStatefulWidget {
-  const _SleepBody({required this.occurrence});
+  const _SleepBody({required this.occurrence, required this.draft, required this.onChanged});
   final ActionOccurrence occurrence;
+  final SessionDraft draft;
+  final ValueChanged<SessionDraft> onChanged;
 
   @override
   ConsumerState<_SleepBody> createState() => _SleepBodyState();
 }
 
 class _SleepBodyState extends ConsumerState<_SleepBody> {
-  final List<({DateTime start, DateTime end, String kind})> _segments = [];
+  bool _saving = false;
+
+  /// Bo'laklar qoralamada saqlanadi — ilova yopilsa ham tiklanadi.
+  List<({DateTime start, DateTime end, String kind})> get _segments => [
+        for (final s in widget.draft.sleepSegments)
+          (start: DateTime.parse(s['start'] as String), end: DateTime.parse(s['end'] as String), kind: s['kind'] as String),
+      ];
+
+  void _setSegments(List<({DateTime start, DateTime end, String kind})> list) => widget.onChanged(widget.draft.copyWith(
+        sleepSegments: [
+          for (final s in list) {'start': s.start.toIso8601String(), 'end': s.end.toIso8601String(), 'kind': s.kind},
+        ],
+      ));
 
   Future<void> _addSegment() async {
     final now = DateTime.now();
@@ -394,20 +437,22 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
     var endAt = DateTime(now.year, now.month, now.day, end.hour, end.minute);
     // Yarim tundan o'tgan bo'lak: yotish vaqti uyg'onishdan kech bo'lsa, kun oldingi.
     if (!endAt.isAfter(startAt)) startAt = startAt.subtract(const Duration(days: 1));
-    setState(() => _segments.add((start: startAt, end: endAt, kind: _segments.isEmpty ? 'main' : 'post_fajr')));
+    final current = _segments;
+    _setSegments([...current, (start: startAt, end: endAt, kind: current.isEmpty ? 'main' : 'post_fajr')]);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final total = _segments.fold<int>(0, (s, x) => s + x.end.difference(x.start).inMinutes);
+    final segments = _segments;
+    final total = segments.fold<int>(0, (s, x) => s + x.end.difference(x.start).inMinutes);
     return StrideCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Uyqu bo‘laklari', style: t.titleMedium),
         const SizedBox(height: Space.xs),
         Text('Bomdod uchun uyg‘onish bo‘lsa, ikkinchi bo‘lak qo‘shing.', style: t.bodyMedium),
         const SizedBox(height: Space.md),
-        for (final s in _segments)
+        for (final s in segments)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xs),
             child: Text(
@@ -416,7 +461,7 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
               style: t.bodyLarge,
             ),
           ),
-        if (_segments.isNotEmpty) ...[
+        if (segments.isNotEmpty) ...[
           const SizedBox(height: Space.sm),
           Text('Jami: ${total ~/ 60} soat ${total % 60} daqiqa', style: t.labelLarge),
         ],
@@ -427,16 +472,21 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
           label: const Text('Bo‘lak qo‘shish'),
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(Space.minTarget)),
         ),
-        if (_segments.isNotEmpty) ...[
+        if (segments.isNotEmpty) ...[
           const SizedBox(height: Space.sm),
           FilledButton.tonal(
-            onPressed: () async {
-              for (final s in _segments) {
-                await ref.read(repositoryProvider).recordSleep(startAt: s.start, endAt: s.end, kind: s.kind);
-              }
-              if (context.mounted) {
-                setState(_segments.clear);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Uyqu qaydi saqlandi')));
+            onPressed: _saving ? null : () async {
+              setState(() => _saving = true);
+              try {
+                for (final s in segments) {
+                  await ref.read(repositoryProvider).recordSleep(startAt: s.start, endAt: s.end, kind: s.kind);
+                }
+                if (mounted) _setSegments(const []);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Uyqu qaydi saqlandi')));
+                }
+              } finally {
+                if (mounted) setState(() => _saving = false);
               }
             },
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(Space.minTarget)),

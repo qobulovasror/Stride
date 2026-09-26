@@ -28,7 +28,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     Reminders.instance.pendingOccurrenceId.addListener(_openPendingNotification);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await ref.read(repositoryProvider).flush();
+      // Ilova ochilishi — foydalanuvchi harakati: kutayotgan hamma qayd yuboriladi.
+      await ref.read(repositoryProvider).flush().catchError((_) => ref.read(repositoryProvider).status());
       // `syncReminders` kerakli oynani o'zi serverdan yuklaydi, shuning uchun
       // Bugun ekranining yuklashi bilan poygalashmaydi.
       await ref.read(reminderSyncProvider)();
@@ -69,7 +70,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Ilova qaytganda navbatdagi qaydlar yuboriladi.
     if (state == AppLifecycleState.resumed) {
-      ref.read(repositoryProvider).flush().then((_) async {
+      ref.read(repositoryProvider).flush().catchError((_) => ref.read(repositoryProvider).status()).then((_) async {
         if (!mounted) return;
         ref.invalidate(syncStatusProvider);
         await ref.read(reminderSyncProvider)();

@@ -203,6 +203,7 @@ class SessionDraft {
     this.sets = const [],
     this.note,
     this.difficulty,
+    this.sleepSegments = const [],
     this.updatedAt,
   });
 
@@ -214,6 +215,9 @@ class SessionDraft {
   final List<Map<String, dynamic>> sets;
   final String? note;
   final int? difficulty;
+
+  /// Uyqu bo'laklari (`start`, `end` ISO, `kind`) — saqlanmaguncha qoralamada turadi.
+  final List<Map<String, dynamic>> sleepSegments;
   final DateTime? updatedAt;
 
   SessionDraft copyWith({
@@ -221,17 +225,22 @@ class SessionDraft {
     List<Map<String, dynamic>>? sets,
     String? note,
     int? difficulty,
+    bool clearDifficulty = false,
+    List<Map<String, dynamic>>? sleepSegments,
   }) =>
       SessionDraft(
         occurrenceId: occurrenceId, startedAt: startedAt,
         currentStep: currentStep ?? this.currentStep,
         sets: sets ?? this.sets, note: note ?? this.note,
-        difficulty: difficulty ?? this.difficulty, updatedAt: DateTime.now(),
+        difficulty: clearDifficulty ? null : (difficulty ?? this.difficulty),
+        sleepSegments: sleepSegments ?? this.sleepSegments,
+        updatedAt: DateTime.now(),
       );
 
   Map<String, dynamic> toJson() => {
         'occurrenceId': occurrenceId, 'startedAt': startedAt.toIso8601String(),
         'currentStep': currentStep, 'sets': sets, 'note': note, 'difficulty': difficulty,
+        'sleepSegments': sleepSegments,
       };
 
   factory SessionDraft.fromJson(Map<String, dynamic> j) => SessionDraft(
@@ -240,6 +249,8 @@ class SessionDraft {
         currentStep: j['currentStep'] as int? ?? 0,
         sets: (j['sets'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
         note: j['note'] as String?, difficulty: j['difficulty'] as int?,
+        sleepSegments: (j['sleepSegments'] as List? ?? const [])
+            .whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
       );
 }
 

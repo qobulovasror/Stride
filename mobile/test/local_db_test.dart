@@ -84,8 +84,10 @@ void main() {
     var fail = true;
     final client = MockClient((req) async {
       if (fail) return http.Response('', 500);
-      sent.add(jsonDecode(req.body) as Map<String, dynamic>);
-      return http.Response(jsonEncode({'applied': [], 'duplicates': [], 'conflicts': []}), 200);
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      sent.add(body);
+      final ids = (body['completions'] as List).map((c) => (c as Map)['clientEventId']).toList();
+      return http.Response(jsonEncode({'applied': ids, 'duplicates': [], 'conflicts': []}), 200);
     });
     final repo = Repository(
       api: ApiClient(baseUrl: 'https://test', token: 't', inner: client),
@@ -109,8 +111,13 @@ void main() {
   test('navbat bir necha turdagi yozuvni birga yuboradi', () async {
     final bodies = <Map<String, dynamic>>[];
     final client = MockClient((req) async {
-      bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
-      return http.Response(jsonEncode({'applied': [], 'duplicates': [], 'conflicts': []}), 200);
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      bodies.add(body);
+      final ids = [
+        for (final k in ['completions', 'measurements', 'sleepSegments'])
+          for (final e in body[k] as List) (e as Map)['clientEventId'],
+      ];
+      return http.Response(jsonEncode({'applied': ids, 'duplicates': [], 'conflicts': []}), 200);
     });
     final repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
     await db.enqueue('measurement', {'clientEventId': 'evt-m-1', 'metric': 'weight_kg', 'value': 72.0, 'unit': 'kg', 'recordedAt': '2026-09-21T06:00:00.000Z'});

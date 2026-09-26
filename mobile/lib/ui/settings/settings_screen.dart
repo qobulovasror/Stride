@@ -19,6 +19,8 @@ import 'reminders_screen.dart';
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
+  static bool _signingOut = false;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(settingsProvider);
@@ -264,11 +266,34 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   static Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    // Chiqishdan oldin navbatni yuborishga urinamiz — yuborilmagani ogohlantirishda aniq soni bilan.
+    if (_signingOut) return;
+    _signingOut = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(content: Row(children: [
+        CircularProgressIndicator(), SizedBox(width: Space.md), Expanded(child: Text('Qaydlar yuborilmoqda…')),
+      ])),
+    );
+    final repo = ref.read(repositoryProvider);
+    int pending;
+    try {
+      pending = (await repo.flush().timeout(const Duration(seconds: 12), onTimeout: repo.status)).pending;
+    } catch (_) {
+      pending = await ref.read(localDbProvider).outboxCount();
+    } finally {
+      _signingOut = false;
+      if (context.mounted) Navigator.of(context).pop();
+    }
+    if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text(S.signOut),
-        content: const Text('Telefondagi kesh va navbatdagi qaydlar ham o‘chiriladi.'),
+        content: Text(pending > 0
+            ? '$pending ta qayd hali serverga yuborilmagan va chiqishda o‘chadi. Internetni tekshirib, keyinroq chiqishni tavsiya qilamiz.'
+            : 'Telefondagi kesh ham tozalanadi. Barcha qaydlar serverda saqlangan.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.cancel)),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text(S.signOut)),

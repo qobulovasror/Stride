@@ -13,10 +13,11 @@ class LocalDb {
     final dir = path ?? p.join(await getDatabasesPath(), 'stride.db');
     final d = await openDatabase(
       dir,
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('pragma foreign_keys = on'),
       onUpgrade: (db, from, to) async {
         if (from < 2) await db.execute(_failedRecordsDdl);
+        if (from < 3) await db.execute('alter table outbox add column next_attempt_at text');
       },
       onCreate: (db, _) async {
         await db.execute('create table kv (k text primary key, v text not null)');
@@ -35,7 +36,8 @@ class LocalDb {
         await db.execute('''
           create table outbox (
             id integer primary key autoincrement, kind text not null, payload text not null,
-            created_at text not null, attempts integer not null default 0, last_error text)''');
+            created_at text not null, attempts integer not null default 0, last_error text,
+            next_attempt_at text)''');
         await db.execute('''
           create table session_drafts (
             occurrence_id text primary key, state text not null, updated_at text not null)''');
@@ -170,8 +172,13 @@ class LocalDb {
         'kind': kind, 'payload': jsonEncode(payload), 'created_at': DateTime.now().toIso8601String(),
       });
 
-  Future<List<OutboxItem>> pendingOutbox({int limit = 100}) async {
-    final r = await db.query('outbox', orderBy: 'id', limit: limit);
+  /// `onlyDue` — faqat backoff muddati kelgan yozuvlar (fondagi avtomatik yuborish uchun).
+  Future<List<OutboxItem>> pendingOutbox({int limit = 100, bool onlyDue = false, DateTime? now}) async {
+    final r = onlyDue
+        ? await db.query('outbox',
+            where: 'next_attempt_at is null or next_attempt_at <= ?',
+            whereArgs: [(now ?? DateTime.now()).toUtc().toIso8601String()], orderBy: 'id', limit: limit)
+        : await db.query('outbox', orderBy: 'id', limit: limit);
     return r
         .map((e) => OutboxItem(
               id: e['id'] as int, kind: e['kind'] as String,
@@ -239,10 +246,22 @@ class LocalDb {
     });
   }
 
-  Future<void> markOutboxError(List<int> ids, String error) async {
-    for (final id in ids) {
-      await db.rawUpdate('update outbox set attempts = attempts + 1, last_error = ? where id = ?', [error, id]);
-    }
+  /// Eksponensial backoff: 5 s, 10 s, 20 s … eng ko'pi 30 daqiqa.
+  static Duration backoff(int attempts) {
+    final s = 5 * (1 << attempts.clamp(0, 16));
+    return Duration(seconds: s > 1800 ? 1800 : s);
+  }
+
+  Future<void> markOutboxError(List<OutboxItem> items, String error, {DateTime? now}) async {
+    final t = now ?? DateTime.now();
+    await db.transaction((tx) async {
+      for (final i in items) {
+        await tx.rawUpdate(
+          'update outbox set attempts = attempts + 1, last_error = ?, next_attempt_at = ? where id = ?',
+          [error, t.add(backoff(i.attempts)).toUtc().toIso8601String(), i.id],
+        );
+      }
+    });
   }
 
   // --------------------------------------------------- session drafts

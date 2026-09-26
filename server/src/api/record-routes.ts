@@ -71,6 +71,19 @@ function assertRange(from: string, to: string) {
   if (days > MAX_RANGE_DAYS) throw err.invalid(`Oraliq ${MAX_RANGE_DAYS} kundan oshmasin`);
 }
 
+function validEach<T>(schema: z.ZodType<T>, items: unknown[], rejected: Array<{ clientEventId: string; reason: string }>): T[] {
+  const ok: T[] = [];
+  for (const item of items) {
+    const r = schema.safeParse(item);
+    if (r.success) { ok.push(r.data); continue; }
+    const id = (item as { clientEventId?: unknown } | null)?.clientEventId;
+    if (typeof id === 'string' && id) {
+      rejected.push({ clientEventId: id.slice(0, 100), reason: `invalid: ${r.error.issues[0]?.path.join('.') ?? ''}` });
+    }
+  }
+  return ok;
+}
+
 export async function recordRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authHook);
 
@@ -142,17 +155,22 @@ export async function recordRoutes(app: FastifyInstance) {
    */
   app.post('/v1/records/sync', async (req) => {
     const p = principal(req);
-    const body = z.object({
-      completions: z.array(completionIn).max(200).default([]),
-      measurements: z.array(measurementIn).max(500).default([]),
-      sleepSegments: z.array(sleepIn).max(100).default([]),
+    const raw = z.object({
+      completions: z.array(z.unknown()).max(200).default([]),
+      measurements: z.array(z.unknown()).max(500).default([]),
+      sleepSegments: z.array(z.unknown()).max(100).default([]),
     }).parse(req.body);
+    /** Bitta yaroqsiz yozuv butun navbatni to'smaydi — faqat o'zi rad etiladi (sxema ham yozuv bo'yicha). */
+    const rejected: Array<{ clientEventId: string; reason: string }> = [];
+    const body = {
+      completions: validEach(completionIn, raw.completions, rejected),
+      measurements: validEach(measurementIn, raw.measurements, rejected),
+      sleepSegments: validEach(sleepIn, raw.sleepSegments, rejected),
+    };
 
     return tx(async (c) => {
       const applied: string[] = [], duplicates: string[] = [];
       const conflicts: Array<{ occurrenceId: string; events: unknown[] }> = [];
-      /** Bitta yaroqsiz yozuv butun navbatni to'smaydi — faqat o'zi rad etiladi. */
-      const rejected: Array<{ clientEventId: string; reason: string }> = [];
 
       for (const e of body.completions) {
         const own = await c.query(

@@ -4,6 +4,26 @@ import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../hel
 afterAll(async () => { await closeApp(); await pool.end(); });
 
 describe('offline sync va qaydlar', () => {
+  it('sxemaga mos kelmagan bitta qayd qolganlarini to‘smaydi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    await importSampleJson(u);
+    const occ = (await a.inject({ method: 'GET', url: '/v1/today', headers: auth(u) })).json().occurrences;
+    const now = new Date().toISOString();
+    const r = await a.inject({
+      method: 'POST', url: '/v1/records/sync', headers: auth(u),
+      payload: {
+        completions: [
+          { clientEventId: 'evt-too-long-note', occurrenceId: occ[0].id, status: 'done', note: 'x'.repeat(2001), recordedAt: now },
+          { clientEventId: 'evt-good-00000001', occurrenceId: occ[1].id, status: 'done', recordedAt: now },
+        ],
+      },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().applied).toEqual(['evt-good-00000001']);
+    expect(r.json().rejected).toEqual([{ clientEventId: 'evt-too-long-note', reason: 'invalid: note' }]);
+  });
+
   it('qayta yuborilgan navbat dublikat yaratmaydi', async () => {
     const a = await testApp();
     const u = await newUser();

@@ -65,11 +65,11 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Holat |
 |---|---|---|
-| 5.1 | Outbox flush uchun mutex; eksponensial backoff (`attempts`) | ⬜ |
-| 5.2 | `recordCompletion` flush ni kutmasin (offline-first); tugmalarga busy guard | ⬜ |
-| 5.3 | Izoh `maxLength` (server bilan mos); server bo'sh javob bersa navbat o'chirilmasin | ⬜ |
-| 5.4 | Chiqishdan oldin flush urinishi | ⬜ |
-| 5.5 | Sessiya qoralamasi qiyinlik, izoh va uyqu bo'laklarini ham saqlasin | ⬜ |
+| 5.1 | Outbox flush uchun mutex; eksponensial backoff (`attempts`) | ✅ |
+| 5.2 | `recordCompletion` flush ni kutmasin (offline-first); tugmalarga busy guard | ✅ |
+| 5.3 | Izoh `maxLength` (server bilan mos); server bo'sh javob bersa navbat o'chirilmasin | ✅ |
+| 5.4 | Chiqishdan oldin flush urinishi | ✅ |
+| 5.5 | Sessiya qoralamasi qiyinlik, izoh va uyqu bo'laklarini ham saqlasin | ✅ |
 
 ## P6. Sog'liq xavfsizligi va maxfiylik (GDPR 9-modda)
 

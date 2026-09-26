@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:uuid/uuid.dart';
 import '../domain/models.dart';
@@ -109,8 +110,12 @@ class Repository {
     });
     await db.enqueue('completion', event);
     await db.dropDraft(occurrenceId);
-    await flush();
+    // Offline-first: foydalanuvchi tarmoqni kutmaydi; yuborish fonda.
+    _flushInBackground();
   }
+
+  /// Fondagi yuborish xatosi (DB, kutilmagan javob) ilovani yiqitmaydi — navbat saqlanadi.
+  void _flushInBackground() => unawaited(flush(onlyDue: true).then((_) {}, onError: (_) {}));
 
   Future<void> recordMeasurement({
     required String metric, required double value, required String unit, String? occurrenceId,
@@ -120,7 +125,7 @@ class Repository {
       'occurrenceId': ?occurrenceId,
       'recordedAt': DateTime.now().toUtc().toIso8601String(),
     });
-    await flush();
+    _flushInBackground();
   }
 
   Future<void> recordSleep({
@@ -134,12 +139,24 @@ class Repository {
       'quality': ?quality,
       if (note != null && note.isNotEmpty) 'note': note,
     });
-    await flush();
+    _flushInBackground();
   }
 
+  /// Bir vaqtda faqat bitta yuborish: aks holda bitta yozuv ikki marta yuboriladi
+  /// yoki rad etilgan qayd arxivga ikki marta tushadi. Barcha nusxalar uchun umumiy.
+  static Future<void> _flushChain = Future.value();
+
   /// Navbatni serverga yuboradi. Xato bo'lsa navbat saqlanadi.
-  Future<SyncStatus> flush() async {
-    final items = await db.pendingOutbox();
+  /// `onlyDue` — fondagi avtomatik chaqiruv: backoff muddati kelmagan yozuvlar kutadi.
+  /// Foydalanuvchi o'zi yangilasa (pastga tortish) hammasi darhol yuboriladi.
+  Future<SyncStatus> flush({bool onlyDue = false}) {
+    final run = _flushChain.then((_) => _flushNow(onlyDue));
+    _flushChain = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<SyncStatus> _flushNow(bool onlyDue) async {
+    final items = await db.pendingOutbox(onlyDue: onlyDue);
     if (items.isEmpty) return status();
     final completions = items.where((i) => i.kind == 'completion').toList();
     final measurements = items.where((i) => i.kind == 'measurement').toList();
@@ -152,6 +169,10 @@ class Repository {
       });
       // Server yozuvlarni alohida-alohida baholaydi: bittasi rad etilsa ham
       // qolganlari qabul qilinadi. Navbatdan faqat hal bo'lganlarini o'chiramiz.
+      if (res['applied'] == null && res['duplicates'] == null && res['rejected'] == null) {
+        // Kutilmagan javob: hech narsa tasdiqlanmagan — navbat saqlanadi.
+        throw ApiException(500, 'bad_response', 'Server javobi tushunarsiz');
+      }
       final settled = <String>{
         ...((res['applied'] as List?) ?? const []).map((e) => '$e'),
         ...((res['duplicates'] as List?) ?? const []).map((e) => '$e'),
@@ -173,8 +194,9 @@ class Repository {
           .where((i) => settled.contains('${i.payload['clientEventId']}'))
           .map((e) => e.id)
           .toList();
-      // Server hech narsa qaytarmasa (eski versiya) — eski xulq: hammasini tozalash.
-      await db.dropOutbox(done.isEmpty && settled.isEmpty ? items.map((e) => e.id).toList() : done);
+      await db.dropOutbox(done);
+      final unsettled = items.where((i) => !settled.contains('${i.payload['clientEventId']}')).toList();
+      if (unsettled.isNotEmpty) await db.markOutboxError(unsettled, 'Server tasdiqlamadi');
       _online = true;
       _lastError = rejectedReasons.isEmpty
           ? null
@@ -184,7 +206,11 @@ class Repository {
     } on ApiException catch (e) {
       _online = !e.isOffline;
       _lastError = e.message;
-      await db.markOutboxError(items.map((e) => e.id).toList(), e.message);
+      await db.markOutboxError(items, e.message);
+    } catch (e) {
+      // Kutilmagan javob shakli va h.k.: navbat saqlanadi, keyinroq qayta urinadi.
+      _lastError = 'Yuborishda xato: $e';
+      await db.markOutboxError(items, _lastError!);
     }
     return status();
   }

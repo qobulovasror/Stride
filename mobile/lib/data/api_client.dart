@@ -67,8 +67,8 @@ class ApiClient {
     try {
       final req = http.Request(method, uri)..headers.addAll(_headers);
       if (body != null) req.body = jsonEncode(body);
-      final streamed = await _http.send(req).timeout(timeout);
-      res = await http.Response.fromStream(streamed);
+      // Butun javob (sarlavha + tana) bitta muddatda: osilgan tana flush navbatini to'xtatmasin.
+      res = await _http.send(req).then(http.Response.fromStream).timeout(timeout);
     } on TimeoutException {
       throw ApiException(0, 'offline', 'Server javob bermadi');
     } catch (e) {
