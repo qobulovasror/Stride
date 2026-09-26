@@ -156,8 +156,8 @@ Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → ko
 
 | # | Ish | Holat |
 |---|---|---|
-| 14.1 | Qo'lda tahrirda doira: faqat bugun / bundan keyin | ⬜ |
-| 14.2 | Amal muharririda qadamlar va mashq miqdori (yondashuv/takror/og'irlik) | ⬜ |
+| 14.1 | Qo'lda tahrirda doira: faqat bugun / bundan keyin | ✅ |
+| 14.2 | Amal muharririda qadamlar va mashq miqdori (yondashuv/takror/og'irlik) | ✅ |
 
 ## P15. Natija va AI tashabbusi
 

@@ -305,8 +305,9 @@ class Repository {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
 
-  Future<Map<String, dynamic>> editPlan(String planId, List<Map<String, dynamic>> ops, String reason) =>
-      api.post('/v1/plans/$planId/edit', {'ops': ops, 'reason': reason});
+  Future<Map<String, dynamic>> editPlan(String planId, List<Map<String, dynamic>> ops, String reason,
+          {String scope = 'future_occurrences'}) =>
+      api.post('/v1/plans/$planId/edit', {'ops': ops, 'reason': reason, 'scope': scope});
 
   Future<Map<String, dynamic>> previewEdit(String planId, List<Map<String, dynamic>> ops) =>
       api.post('/v1/plans/$planId/preview', {'ops': ops});

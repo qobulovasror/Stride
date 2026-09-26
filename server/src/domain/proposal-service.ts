@@ -196,8 +196,9 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
       for (const [stableKey, override] of overrides) {
         const r = await c.query(
           `update scheduled_occurrences
-              set overrides = $4::jsonb,
-                  cancelled_at = case when $5::boolean then now() else null end,
+              -- Bir kunda bir nechta chetlanish birlashadi (oldingisi, masalan bekor qilish, yo'qolmaydi).
+              set overrides = coalesce(overrides, '{}'::jsonb) || $4::jsonb,
+                  cancelled_at = case when $5::boolean then now() else cancelled_at end,
                   status = case when $5::boolean then 'skipped' else status end,
                   updated_at = now()
             where user_id = $1 and plan_id = $2 and action_stable_key = $3

@@ -35,6 +35,21 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
     ...(((widget.existing?['scheduleRule'] as Map?)?['days'] as List?) ?? const [1, 3, 5]).map((e) => e as int),
   };
   late bool _locked = widget.existing?['lockedByUser'] == true;
+
+  /// Qo'lda tahrir doirasi: faqat bugun (sessiya chetlanishi) yoki bundan keyingi takrorlar.
+  String _scope = 'future_occurrences';
+
+  late final List<TextEditingController> _steps = [
+    for (final h in (widget.existing?['howSteps'] as List? ?? const []))
+      TextEditingController(text: '${(h as Map)['text'] ?? ''}'),
+  ];
+
+  /// Mashq miqdori: nomi, yondashuv, takror, og'irlik (rejadagi — haqiqiy natija emas).
+  /// Har qator asl map bilan birga: tahrirda `restSec` kabi ko'rinmaydigan maydonlar yo'qolmaydi.
+  late final List<ExerciseRow> _exercises = [
+    for (final e in (((widget.existing?['plannedQuantity'] as Map?)?['exercises'] as List?) ?? const []))
+      ExerciseRow.from(Map<String, dynamic>.from(e as Map)),
+  ];
   bool _busy = false;
   String? _error;
 
@@ -42,7 +57,7 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
 
   @override
   void dispose() {
-    for (final c in [_title, _purpose, _why, _minimal, _cue, _duration, _time]) {
+    for (final c in [_title, _purpose, _why, _minimal, _cue, _duration, _time, ..._steps, ..._exercises.expand((e) => e.controllers)]) {
       c.dispose();
     }
     super.dispose();
@@ -64,6 +79,12 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
 
   Future<void> _save() async {
     if (_title.text.trim().isEmpty) return;
+    // Mashq qiymatlari server chegarasida (aks holda umumiy 400 xabari chiqardi).
+    final problem = _exercises.map((e) => e.error()).whereType<String>().firstOrNull;
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -80,7 +101,30 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
         if (int.tryParse(_duration.text.trim()) != null) 'durationMin': int.parse(_duration.text.trim()),
         'scheduleRule': _scheduleRule(),
         'lockedByUser': _locked,
+        'howSteps': [
+          for (final c in _steps)
+            if (c.text.trim().isNotEmpty) {'text': c.text.trim()},
+        ],
+        if (_domain == 'exercise' && (_exercises.isNotEmpty || widget.existing?['plannedQuantity'] != null))
+          'plannedQuantity': {
+            ...Map<String, dynamic>.from((widget.existing?['plannedQuantity'] as Map?) ?? const {}),
+            'exercises': [
+              for (final e in _exercises)
+                if (e.name.text.trim().isNotEmpty) e.toJson(),
+            ],
+          },
       };
+      // "Faqat bugun" faqat miqdor, davomiylik va yengil variantni o'zgartira oladi (server qoidasi).
+      // O'zgarmagan maydon yuborilmaydi — bugungi boshqa chetlanishlar bosib yozilmaydi.
+      if (!_isNew && _scope == 'today') {
+        final ex = widget.existing!;
+        fields.removeWhere((k, v) =>
+            !const {'durationMin', 'plannedQuantity', 'minimalVariant'}.contains(k) || _same(ex[k], v));
+        if (fields.isEmpty) {
+          setState(() => _error = 'Bugun uchun o‘zgarish yo‘q: davomiylik, miqdor yoki yengil variantni o‘zgartiring.');
+          return;
+        }
+      }
       final ops = _isNew
           ? [
               {
@@ -98,12 +142,17 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
           : [
               {'op': 'update_action', 'stableKey': widget.existing!['stableKey'], 'fields': fields}
             ];
-      await ref.read(repositoryProvider).editPlan(
+      final res = await ref.read(repositoryProvider).editPlan(
             widget.planId,
             ops.map((e) => Map<String, dynamic>.from(e)).toList(),
             _isNew ? 'Yangi amal qo‘shildi' : 'Amal tahrirlandi',
+            scope: _isNew ? 'future_occurrences' : _scope,
           );
       if (!mounted) return;
+      if (!_isNew && _scope == 'today' && (res['regen'] as Map?)?['updated'] == 0) {
+        setState(() => _error = 'Bugun bu amal rejada yo‘q — o‘zgarish qo‘llanmadi. "Bundan keyin" ni tanlang.');
+        return;
+      }
       ref.invalidate(planDetailProvider(widget.planId));
       ref.invalidate(todayOccurrencesProvider(ref.read(selectedDateProvider)));
       Navigator.of(context).pop();
@@ -150,6 +199,10 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
 
   static const _dayNames = ['', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
 
+  static bool _same(dynamic a, dynamic b) => a?.toString() == b?.toString() || (a == null && b == '');
+
+  bool get _todayOnly => !_isNew && _scope == 'today';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -169,7 +222,25 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
             Space.screen, 0, Space.screen, MediaQuery.viewInsetsOf(context).bottom + Space.xl,
           ),
           children: [
-            TextField(controller: _title, decoration: const InputDecoration(labelText: 'Nomi')),
+            if (!_isNew) ...[
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'today', label: Text('Faqat bugun')),
+                  ButtonSegment(value: 'future_occurrences', label: Text('Bundan keyin')),
+                ],
+                selected: {_scope},
+                onSelectionChanged: (v) => setState(() => _scope = v.first),
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                _scope == 'today'
+                    ? 'Faqat bugungi sessiya o‘zgaradi: davomiylik, miqdor va yengil variant. Reja o‘zgarmaydi.'
+                    : 'Bugundan keyingi barcha takrorlar o‘zgaradi. O‘tgan qaydlar tegilmaydi.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: Space.md),
+            ],
+            TextField(controller: _title, enabled: !_todayOnly, decoration: const InputDecoration(labelText: 'Nomi')),
             const SizedBox(height: Space.md),
             DropdownButtonFormField<String>(
               initialValue: _domain,
@@ -182,13 +253,14 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
                 DropdownMenuItem(value: 'spiritual', child: Text('Ma’naviy amal')),
                 DropdownMenuItem(value: 'other', child: Text('Boshqa')),
               ],
-              onChanged: (v) => setState(() => _domain = v ?? 'other'),
+              onChanged: _todayOnly ? null : (v) => setState(() => _domain = v ?? 'other'),
             ),
             const SizedBox(height: Space.md),
-            TextField(controller: _purpose, decoration: const InputDecoration(labelText: 'Maqsadi')),
+            TextField(controller: _purpose, enabled: !_todayOnly, decoration: const InputDecoration(labelText: 'Maqsadi')),
             const SizedBox(height: Space.md),
             TextField(
               controller: _why,
+              enabled: !_todayOnly,
               maxLines: 3,
               decoration: const InputDecoration(labelText: 'Nega aynan sizga', alignLabelWithHint: true),
             ),
@@ -203,7 +275,7 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
               ),
               const SizedBox(width: Space.sm),
               Expanded(
-                child: TextField(controller: _time, decoration: const InputDecoration(labelText: 'Vaqt (HH:MM)')),
+                child: TextField(controller: _time, enabled: !_todayOnly, decoration: const InputDecoration(labelText: 'Vaqt (HH:MM)')),
               ),
             ]),
             const SizedBox(height: Space.md),
@@ -213,7 +285,7 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
                 ButtonSegment(value: 'weekly', label: Text('Hafta kunlari')),
               ],
               selected: {_kind},
-              onSelectionChanged: (s) => setState(() => _kind = s.first),
+              onSelectionChanged: _todayOnly ? null : (s) => setState(() => _kind = s.first),
             ),
             if (_kind == 'weekly') ...[
               const SizedBox(height: Space.md),
@@ -227,9 +299,16 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
               ]),
             ],
             const SizedBox(height: Space.md),
+            if (!_todayOnly) _StepsEditor(steps: _steps, onChanged: () => setState(() {})),
+            if (_domain == 'exercise') ...[
+              const SizedBox(height: Space.md),
+              _ExerciseEditor(rows: _exercises, onChanged: () => setState(() {})),
+            ],
+            const SizedBox(height: Space.md),
             // "Agar–unda" rejalash: aniq vaziyatga bog'langan niyat bajarilish ehtimolini oshiradi.
             TextField(
               controller: _cue,
+              enabled: !_todayOnly,
               maxLength: 300,
               decoration: const InputDecoration(
                 labelText: 'Qachon? (signal)',
@@ -243,7 +322,7 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _locked,
-              onChanged: (v) => setState(() => _locked = v),
+              onChanged: _todayOnly ? null : (v) => setState(() => _locked = v),
               title: const Text('Bu qismini o‘zgartirma'),
               subtitle: Text('AI bu amalni o‘zgartirishni taklif qila olmaydi.',
                   style: Theme.of(context).textTheme.bodyMedium),
@@ -259,4 +338,124 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
       ),
     );
   }
+}
+
+/// Qanday bajariladi — qadamlar ro'yxati.
+class _StepsEditor extends StatelessWidget {
+  const _StepsEditor({required this.steps, required this.onChanged});
+  final List<TextEditingController> steps;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Qadamlar', style: Theme.of(context).textTheme.labelLarge),
+        for (final (i, c) in steps.indexed)
+          Row(key: ObjectKey(c), children: [
+            Expanded(child: TextField(controller: c, decoration: InputDecoration(labelText: '${i + 1}-qadam'))),
+            IconButton(
+              tooltip: 'Qadamni o‘chirish',
+              icon: const Icon(Icons.remove_circle_outline),
+              onPressed: () {
+                steps.removeAt(i).dispose();
+                onChanged();
+              },
+            ),
+          ]),
+        TextButton.icon(
+          onPressed: () {
+            steps.add(TextEditingController());
+            onChanged();
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Qadam qo‘shish'),
+        ),
+      ]);
+}
+
+/// Mashq qatori: asl map saqlanadi, faqat ko'rinadigan maydonlar ustiga yoziladi.
+class ExerciseRow {
+  ExerciseRow(this.original)
+      : name = TextEditingController(text: '${original['name'] ?? ''}'),
+        sets = TextEditingController(text: original['sets'] == null ? '' : '${original['sets']}'),
+        reps = TextEditingController(text: original['reps'] == null ? '' : '${original['reps']}'),
+        weight = TextEditingController(text: original['weightKg'] == null ? '' : '${original['weightKg']}');
+  factory ExerciseRow.from(Map<String, dynamic> m) => ExerciseRow(m);
+
+  final Map<String, dynamic> original;
+  final TextEditingController name, sets, reps, weight;
+  List<TextEditingController> get controllers => [name, sets, reps, weight];
+
+  static num? _num(String s) => s.trim().isEmpty ? null : num.tryParse(s.trim().replaceAll(',', '.'));
+
+  /// Server chegaralari (`types.ts` plannedQuantity): yondashuv 1–20, takror 1–500, og'irlik 0–500.
+  String? error() {
+    if (name.text.trim().isEmpty) return null;
+    final label = name.text.trim();
+    String? check(TextEditingController c, String what, num min, num max, {bool integer = true}) {
+      if (c.text.trim().isEmpty) return null;
+      final v = _num(c.text);
+      if (v == null || (integer && v != v.roundToDouble()) || v < min || v > max) {
+        return '$label: $what $min–$max oralig‘ida${integer ? ' butun son' : ''} bo‘lsin.';
+      }
+      return null;
+    }
+    return check(sets, 'yondashuv', 1, 20) ?? check(reps, 'takror', 1, 500) ?? check(weight, 'og‘irlik', 0, 500, integer: false);
+  }
+
+  Map<String, dynamic> toJson() {
+    final out = Map<String, dynamic>.from(original)..['name'] = name.text.trim();
+    void put(String k, TextEditingController c, {bool integer = true}) {
+      final v = _num(c.text);
+      if (v == null) {
+        out.remove(k);
+      } else {
+        out[k] = integer ? v.round() : v;
+      }
+    }
+    put('sets', sets);
+    put('reps', reps);
+    put('weightKg', weight, integer: false);
+    return out;
+  }
+}
+
+/// Mashq miqdori: har qatorda nom, yondashuv × takror, og'irlik.
+class _ExerciseEditor extends StatelessWidget {
+  const _ExerciseEditor({required this.rows, required this.onChanged});
+  final List<ExerciseRow> rows;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Rejadagi mashq miqdori', style: Theme.of(context).textTheme.labelLarge),
+        for (final (i, r) in rows.indexed)
+          Padding(
+            key: ObjectKey(r),
+            padding: const EdgeInsets.only(bottom: Space.sm),
+            child: Wrap(spacing: Space.sm, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SizedBox(width: 160, child: TextField(controller: r.name, decoration: const InputDecoration(labelText: 'Mashq'))),
+              SizedBox(width: 72, child: TextField(controller: r.sets, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Yondashuv'))),
+              SizedBox(width: 72, child: TextField(controller: r.reps, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Takror'))),
+              SizedBox(width: 80, child: TextField(controller: r.weight, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'kg'))),
+              IconButton(
+                tooltip: 'Mashqni o‘chirish',
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: () {
+                  for (final c in rows.removeAt(i).controllers) {
+                    c.dispose();
+                  }
+                  onChanged();
+                },
+              ),
+            ]),
+          ),
+        TextButton.icon(
+          onPressed: () {
+            rows.add(ExerciseRow(const {}));
+            onChanged();
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Mashq qo‘shish'),
+        ),
+      ]);
 }

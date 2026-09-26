@@ -179,3 +179,32 @@ describe('S5 — takliflarning eskirishi', () => {
     expect(freshView.json().canAccept).toBe(true);
   });
 });
+
+describe('P14: qo‘lda tahrir doirasi', () => {
+  it('"faqat bugun" reja versiyasini o‘zgartirmaydi, ertangi sessiyaga tegmaydi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const { planId, planVersionId } = await importShared(u);
+    const r = await a.inject({
+      method: 'POST', url: `/v1/plans/${planId}/edit`, headers: auth(u),
+      payload: { reason: 'bugun qisqa', scope: 'today', ops: [{ op: 'update_action', stableKey: 'uyqu-tayyorgarligi', fields: { durationMin: 5 } }] },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().appliedAs).toBe('occurrence_override');
+    const plan = (await a.inject({ method: 'GET', url: `/v1/plans/${planId}`, headers: auth(u) })).json();
+    expect(plan.snapshot.versionId).toBe(planVersionId);
+    // Ikkinchi bir kunlik tahrir birinchisini o'chirmaydi (chetlanishlar birlashadi).
+    await a.inject({
+      method: 'POST', url: `/v1/plans/${planId}/edit`, headers: auth(u),
+      payload: { reason: 'yengil', scope: 'today', ops: [{ op: 'update_action', stableKey: 'uyqu-tayyorgarligi', fields: { minimalVariant: 'Faqat chiroqni o‘chirish' } }] },
+    });
+    const ov = await pool.query(
+      `select overrides from scheduled_occurrences where user_id=$1 and action_stable_key='uyqu-tayyorgarligi' and overrides is not null`, [u.userId]);
+    expect(ov.rows[0].overrides).toMatchObject({ durationMin: 5, minimalVariant: 'Faqat chiroqni o‘chirish' });
+    const bad = await a.inject({
+      method: 'POST', url: `/v1/plans/${planId}/edit`, headers: auth(u),
+      payload: { reason: 'x', scope: 'today', ops: [{ op: 'update_action', stableKey: 'uyqu-tayyorgarligi', fields: { title: 'Yangi' } }] },
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+});

@@ -116,6 +116,8 @@ export async function planRoutes(app: FastifyInstance) {
       reason: z.string().min(1).max(500),
       effectiveFrom: isoDate.optional(),
       baseVersionId: z.uuid().optional(),
+      /** "Faqat bugun" — sessiya chetlanishi (reja versiyasi o'zgarmaydi); standart — bundan keyingi takrorlar. */
+      scope: z.enum(['today', 'future_occurrences']).default('future_occurrences'),
     }).parse(req.body);
     const plan = await pool.query('select current_version_id from plans where id=$1 and user_id=$2', [id, p.userId]);
     if (!plan.rows[0]?.current_version_id) throw err.notFound('Reja versiyasi');
@@ -123,7 +125,7 @@ export async function planRoutes(app: FastifyInstance) {
     const capacity = await dailyCapacity(pool, p.userId);
     const created = await createProposal(pool, { userId: p.userId, timezone: p.timezone, origin: 'user', dailyCapacityMin: capacity }, {
       planId: id, baseVersionId, title: body.reason, summary: body.reason,
-      assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
+      assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: body.scope,
       effectiveFrom: body.effectiveFrom, ops: body.ops, unverifiedClaims: [],
     });
     if (created.status === 'stale') throw err.stalePlan(baseVersionId, plan.rows[0].current_version_id);
