@@ -6,9 +6,9 @@ import { actionDefinitionInput, goalInput, isoDate, phaseInput } from '../domain
 import { createVersion, diffSnapshots, loadSnapshot, regenerateOccurrences } from '../db/plan-repo.js';
 import { applyOps, planOps } from '../domain/plan-ops.js';
 import { createProposal, dailyCapacity, decideProposal, rollbackToVersion } from '../domain/proposal-service.js';
-import { phasesNeedingReview } from '../domain/schedule.js';
+import { generateOccurrences, phasesNeedingReview } from '../domain/schedule.js';
 import { err } from '../domain/errors.js';
-import { todayIn } from '../domain/dates.js';
+import { addDays, isoWeekday, todayIn } from '../domain/dates.js';
 
 const createPlanBody = z.object({
   goal: goalInput,
@@ -169,5 +169,57 @@ export async function planRoutes(app: FastifyInstance) {
     );
     if (!r.rows[0]) throw err.notFound('Maqsad');
     return { goal: r.rows[0] };
+  });
+
+  /** B1: kunlik vaqt budjeti (daqiqa). Profil fakti sifatida saqlanadi — to'qnashuv tekshiruvi shuni ishlatadi. */
+  app.get('/v1/settings/daily-capacity', async (req) => {
+    const p = principal(req);
+    return { minutes: (await dailyCapacity(pool, p.userId)) ?? null };
+  });
+
+  app.put('/v1/settings/daily-capacity', async (req) => {
+    const p = principal(req);
+    const body = z.object({ minutes: z.number().int().min(10).max(1440).nullable() }).parse(req.body);
+    await tx(async (c) => {
+      await c.query(`delete from profile_facts where user_id=$1 and label='daily_capacity_min'`, [p.userId]);
+      if (body.minutes !== null) {
+        await c.query(
+          `insert into profile_facts (user_id, category, label, value, confidence, share_with_ai)
+           values ($1,'schedule','daily_capacity_min',$2,'user_confirmed',true)`, [p.userId, String(body.minutes)],
+        );
+      }
+    });
+    return { minutes: body.minutes };
+  });
+
+  /**
+   * B1: barcha faol rejalar bo'yicha hafta kunlari yuklamasi va kunlik sig'im.
+   * Pauza yoki yakunlangan maqsadlar hisobga olinmaydi; ustuvorlik bo'yicha tartiblanadi.
+   */
+  app.get('/v1/plans/load', async (req) => {
+    const p = principal(req);
+    const plans = await pool.query(
+      `select pl.id, pl.title, pl.current_version_id, g.title as goal_title, coalesce(g.priority, 3) as priority
+         from plans pl left join goals g on g.id = pl.goal_id
+        where pl.user_id=$1 and pl.current_version_id is not null
+          and coalesce(g.status, 'developing') not in ('paused', 'finished')
+        order by coalesce(g.priority, 3), pl.updated_at desc`, [p.userId],
+    );
+    const days = Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, totalMin: 0, items: [] as Array<Record<string, unknown>> }));
+    // Haqiqiy keyingi 7 kun generatsiya qilinadi: qoralama bosqich, bosqich sanalari, interval va
+    // bir martalik amallar sessiya jadvali bilan bir xil hisoblanadi.
+    const today = todayIn(p.timezone);
+    for (const pl of plans.rows) {
+      const snap = await loadSnapshot(pool, pl.id, pl.current_version_id);
+      const titles = new Map(snap.actions.map((a) => [a.stableKey, a.title]));
+      for (const o of generateOccurrences(snap, { from: today, to: addDays(today, 6) })) {
+        const d = days[isoWeekday(o.date) - 1]!;
+        const minutes = o.durationMin ?? 0;
+        d.totalMin += minutes;
+        d.items.push({ planId: pl.id, goal: pl.goal_title ?? pl.title, priority: pl.priority, title: titles.get(o.actionStableKey), minutes });
+      }
+    }
+    const capacity = (await dailyCapacity(pool, p.userId)) ?? null;
+    return { capacityMin: capacity, days: days.map((d) => ({ ...d, over: capacity !== null && d.totalMin > capacity })) };
   });
 }

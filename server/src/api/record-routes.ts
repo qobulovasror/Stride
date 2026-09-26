@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool, tx } from '../db/pool.js';
@@ -6,6 +7,7 @@ import { isoDate } from '../domain/types.js';
 import { addDays, diffDays, todayIn } from '../domain/dates.js';
 import { attributeSleepDate } from '../domain/sleep.js';
 import { err } from '../domain/errors.js';
+import { audit } from '../domain/proposal-service.js';
 import { loadMeasurements, loadOccurrenceRecords, loadSleepSummary } from '../db/stats-repo.js';
 import { ensureHorizon } from '../db/horizon.js';
 import { measurementSeries, summarize, weeklySeries, consistency } from '../domain/stats.js';
@@ -260,6 +262,51 @@ export async function recordRoutes(app: FastifyInstance) {
          on conflict (user_id) do update set last_push_at=now(), server_data_as_of=now()`, [p.userId],
       );
       return { applied, duplicates, conflicts, rejected, serverDataAsOf: new Date().toISOString() };
+    });
+  });
+
+  /**
+   * B4: o'tgan qaydni tuzatish. Eski qayd o'chirilmaydi — yangisi bilan almashtirilgan deb belgilanadi
+   * va audit izida sabab bilan qoladi. Kelajakdagi (hali bo'lmagan) sessiya tuzatilmaydi.
+   */
+  app.post('/v1/records/:occurrenceId/correct', async (req) => {
+    const p = principal(req);
+    const { occurrenceId } = z.object({ occurrenceId: z.uuid() }).parse(req.params);
+    const body = z.object({
+      status: z.enum(['done', 'partial', 'skipped']),
+      difficulty: z.number().int().min(1).max(5).optional(),
+      note: z.string().max(2000).optional(),
+      reason: z.string().min(1).max(300),
+    }).parse(req.body);
+    return tx(async (c) => {
+      const o = await c.query(
+        'select id, scheduled_date, status from scheduled_occurrences where id=$1 and user_id=$2 for update', [occurrenceId, p.userId],
+      );
+      if (!o.rows[0]) throw err.notFound('Sessiya');
+      if (String(o.rows[0].scheduled_date) > todayIn(p.timezone)) throw err.invalid('Kelajakdagi sessiyani tuzatib bo‘lmaydi');
+      const prev = await c.query(
+        'select id, status, note, difficulty from completion_events where occurrence_id=$1 and user_id=$2 and superseded_by is null',
+        [occurrenceId, p.userId],
+      );
+      // Tuzatish — mavjud qaydni almashtirish; qaydsiz sessiya oddiy yo'l bilan qayd qilinadi.
+      if (!prev.rowCount) throw err.conflict('Bu sessiyada qayd yo‘q — uni oddiy tarzda qayd qiling');
+      const ins = await c.query(
+        `insert into completion_events (user_id, occurrence_id, client_event_id, status, difficulty, note, recorded_at, device_id)
+         values ($1,$2,$3,$4,$5,$6, now(), 'correction') returning id`,
+        [p.userId, occurrenceId, `corr-${randomUUID()}`, body.status, body.difficulty ?? null, body.note ?? null],
+      );
+      const newId = ins.rows[0].id as string;
+      await c.query(
+        'update completion_events set superseded_by=$1 where occurrence_id=$2 and user_id=$3 and id<>$1 and superseded_by is null',
+        [newId, occurrenceId, p.userId],
+      );
+      await c.query(
+        'update scheduled_occurrences set status=$2, has_conflict=false, updated_at=now() where id=$1', [occurrenceId, body.status],
+      );
+      await audit(c, p.userId, 'user', 'record.correct', 'scheduled_occurrence', occurrenceId, {
+        reason: body.reason, before: prev.rows.map((r) => ({ status: r.status, difficulty: r.difficulty })), after: body.status,
+      });
+      return { ok: true, eventId: newId };
     });
   });
 

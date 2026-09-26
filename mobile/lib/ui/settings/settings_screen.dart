@@ -13,6 +13,8 @@ import '../onboarding/welcome_screen.dart';
 import '../widgets/common.dart';
 import '../../state/clipboard_guard.dart';
 import 'connections_screen.dart';
+import 'goals_screen.dart';
+import 'sources_screen.dart';
 import 'prayer_screen.dart';
 import 'reminders_screen.dart';
 
@@ -104,10 +106,28 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: Space.lg),
           const SectionTitle('Hisob'),
           _Tile(
+            icon: Icons.flag_outlined,
+            title: 'Maqsadlar va vaqt',
+            subtitle: 'Ustuvorlik, holat va kunlik vaqt budjeti',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoalsScreen())),
+          ),
+          _Tile(
+            icon: Icons.menu_book_outlined,
+            title: 'Manbalar',
+            subtitle: 'Holati va unga tayangan amallar',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SourcesScreen())),
+          ),
+          _Tile(
             icon: Icons.download_outlined,
             title: S.exportData,
             subtitle: 'Reja, manbalar, tarix va natijalar (JSON)',
             onTap: () => _export(context, ref),
+          ),
+          _Tile(
+            icon: Icons.restore_outlined,
+            title: 'Zaxiradan tiklash',
+            subtitle: 'Eksport faylidan rejalar, qaydlar, o‘lchovlar va uyqu',
+            onTap: () => _restore(context, ref),
           ),
           _Tile(
             icon: Icons.dns_outlined,
@@ -184,6 +204,44 @@ class SettingsScreen extends ConsumerWidget {
       );
     } on ApiException catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  static Future<void> _restore(BuildContext context, WidgetRef ref) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Zaxiradan tiklash'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Eksport qilingan JSON ni joylashtiring. Qayta tiklash dublikat yaratmaydi.'),
+          const SizedBox(height: Space.sm),
+          TextField(controller: ctrl, maxLines: 6, decoration: const InputDecoration(labelText: 'Eksport JSON')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Tiklash')),
+        ],
+      ),
+    );
+    final text = ctrl.text;
+    ctrl.dispose();
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final data = jsonDecode(text);
+      if (data is! Map) throw const FormatException();
+      final r = await ref.read(repositoryProvider).restore(Map<String, dynamic>.from(data));
+      ref.invalidate(plansProvider);
+      ref.invalidate(statsProvider);
+      messenger.showSnackBar(SnackBar(content: Text(
+        'Tiklandi: ${r['plans']} reja, ${r['completions']} qayd, ${r['measurements']} o‘lchov, ${r['sleepSegments']} uyqu bo‘lagi.'
+        '${(r['skippedRows'] ?? 0) > 0 ? ' ${r['skippedRows']} ta buzilgan qator o‘tkazildi.' : ''}',
+      )));
+    } on FormatException {
+      messenger.showSnackBar(const SnackBar(content: Text('JSON o‘qilmadi — Stride eksport faylini joylashtiring.')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 

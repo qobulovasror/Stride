@@ -171,10 +171,10 @@ Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → ko
 
 | # | Ish | Holat |
 |---|---|---|
-| 16.1 | Maqsad ustuvorligi va kunlik vaqt budjeti (B1) | ⬜ |
-| 16.2 | Manbalar ekrani: holat, tekshirilgan sana, ta'sirlangan amallar (B2) | ⬜ |
-| 16.3 | O'tgan qaydni tuzatish — ogohlantirishli alohida oqim (B4) | ⬜ |
-| 16.4 | To'liq tiklash: eksportdan qaydlar, o'lchovlar, uyqu va faktlar (B6) | ⬜ |
+| 16.1 | Maqsad ustuvorligi va kunlik vaqt budjeti (B1) | ✅ |
+| 16.2 | Manbalar ekrani: holat, tekshirilgan sana, ta'sirlangan amallar (B2) | ✅ |
+| 16.3 | O'tgan qaydni tuzatish — ogohlantirishli alohida oqim (B4) | ✅ |
+| 16.4 | To'liq tiklash: eksportdan qaydlar, o'lchovlar, uyqu va faktlar (B6) | ✅ |
 
 ## P17. Sifat va platforma
 

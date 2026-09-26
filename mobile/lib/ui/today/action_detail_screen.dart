@@ -7,6 +7,7 @@ import '../../state/providers.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/common.dart';
+import 'correct_record_sheet.dart';
 import 'session_screen.dart';
 
 /// Amal tafsiloti: Qanday · Nega · Manba uch qatlami.
@@ -150,7 +151,16 @@ class _ActionDetailScreenState extends ConsumerState<ActionDetailScreen> {
               FilledButton(onPressed: _openSession, child: const Text(S.start))
             else
               OutlinedButton.icon(
-                onPressed: _openSession,
+                // Qayd bor bo'lsa — alohida, ogohlantirishli tuzatish (yangi sessiya ochib ikkinchi qayd emas).
+                onPressed: o.isRecorded
+                    ? () async {
+                        final ok = await showModalBottomSheet<bool>(
+                          context: context, isScrollControlled: true, useSafeArea: true,
+                          builder: (_) => CorrectRecordSheet(occurrence: o),
+                        );
+                        if (ok == true && context.mounted) Navigator.of(context).pop();
+                      }
+                    : _openSession,
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 label: const Text('Qaydni tuzatish'),
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(Space.primaryButton)),

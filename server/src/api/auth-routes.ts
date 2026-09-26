@@ -15,6 +15,7 @@ import { isValidTimezone } from '../domain/dates.js';
 import { config } from '../lib/config.js';
 import { MOBILE_TOKEN_DAYS } from '../lib/auth.js';
 import { PRIVACY_VERSION } from '../lib/privacy.js';
+import { planImportsFor, restoreFromExport } from '../domain/restore.js';
 import { DomainError, err } from '../domain/errors.js';
 import { authHook, principal } from './util.js';
 import { audit } from '../domain/proposal-service.js';
@@ -283,7 +284,15 @@ export async function authRoutes(app: FastifyInstance) {
         proposals: await q('select * from change_proposals where user_id=$1'),
         prayerTimes: await q('select * from prayer_times where user_id=$1'),
         weeklyReviews: await q('select * from weekly_reviews where user_id=$1'),
+        // Tiklash uchun: har reja import formatida (POST /v1/me/restore shu faylni qabul qiladi).
+        planImports: await planImportsFor(p.userId),
       };
+    });
+
+    /** Eksport faylidan to'liq tiklash (rejalar, o'tgan sessiyalar, qaydlar, o'lchovlar, uyqu, faktlar). */
+    scoped.post('/v1/me/restore', { bodyLimit: 20 * 1024 * 1024 }, async (req) => {
+      const p = principal(req);
+      return restoreFromExport({ userId: p.userId, timezone: p.timezone }, req.body);
     });
   });
 }

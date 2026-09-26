@@ -297,6 +297,25 @@ class Repository {
         'selectedOps': ?selectedOps,
       });
 
+  // ---------------------------------------------------- maqsad, vaqt, manba, tuzatish, tiklash
+
+  Future<List<Map<String, dynamic>>> plansRaw() async =>
+      ((await api.getJson('/v1/plans'))['plans'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  Future<void> patchGoal(String id, Map<String, dynamic> body) => api.patch('/v1/goals/$id', body);
+  Future<int?> dailyCapacity() async => (await api.getJson('/v1/settings/daily-capacity'))['minutes'] as int?;
+  Future<void> setDailyCapacity(int? minutes) => api.put('/v1/settings/daily-capacity', {'minutes': minutes});
+  Future<Map<String, dynamic>> weekLoad() => api.getJson('/v1/plans/load');
+  Future<List<Map<String, dynamic>>> sources() async =>
+      ((await api.getJson('/v1/sources'))['sources'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  Future<void> patchSource(String id, Map<String, dynamic> body) => api.patch('/v1/sources/$id', body);
+  Future<List<Map<String, dynamic>>> sourceAffected(String id) async =>
+      ((await api.getJson('/v1/sources/$id/affected'))['affectedActions'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+  Future<void> correctRecord(String occurrenceId, Map<String, dynamic> body) =>
+      api.post('/v1/records/$occurrenceId/correct', body);
+  Future<Map<String, dynamic>> restore(Map<String, dynamic> exported) => api.post('/v1/me/restore', exported);
+
   Future<void> rateMessage(String id, bool? helpful) =>
       api.post('/v1/ai/messages/$id/feedback', {'helpful': helpful});
 
@@ -358,7 +377,6 @@ class Repository {
       );
 
   Future<Map<String, dynamic>> origin(String id) => api.getJson('/v1/origins/$id');
-  Future<Map<String, dynamic>> sources() => api.getJson('/v1/sources');
   Future<Map<String, dynamic>> connections() => api.getJson('/v1/connections');
   Future<void> revokeConnection(String id) => api.delete('/v1/connections/$id');
   Future<Map<String, dynamic>> consents() => api.getJson('/v1/consents');
