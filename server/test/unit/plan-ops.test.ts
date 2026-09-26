@@ -122,3 +122,48 @@ describe('update_action faqat berilgan maydonni o‘zgartiradi', () => {
     expect(r.snapshot.actions[0]!.originId).toBe('11111111-1111-1111-1111-111111111111');
   });
 });
+
+describe('AI mualliflik va ma’naviy cheklovni aylanib o‘tish (P2)', () => {
+  const newAction = (domain: 'exercise' | 'spiritual') => ({
+    stableKey: `yangi-${domain}`, phaseKey: 'p1', title: 'Yangi', domain, whyIsAiGuess: false, whyForYou: 'Sababi',
+    howSteps: [], trackedMetrics: [], evidenceClaimIds: [], lockedByUser: false, scheduleRule: { kind: 'daily' as const },
+  });
+
+  it('AI qo‘shgan amal "AI taxmini" deb belgilanadi', () => {
+    const r = applyOps(base, [{ op: 'add_action', action: newAction('exercise') }], { author: 'ai_mcp' });
+    expect(r.snapshot.actions.find((a) => a.stableKey === 'yangi-exercise')!.whyIsAiGuess).toBe(true);
+  });
+
+  it('AI whyForYou ni yozsa taxmin belgisi yoqiladi, o‘zi o‘chira olmaydi', () => {
+    const r = applyOps(base, [{ op: 'update_action', stableKey: 'mashq', fields: { whyForYou: 'x', whyIsAiGuess: false } }], { author: 'ai_chat' });
+    expect(r.snapshot.actions.find((a) => a.stableKey === 'mashq')!.whyIsAiGuess).toBe(true);
+    const r2 = applyOps(base, [{ op: 'update_action', stableKey: 'mashq', fields: { whyIsAiGuess: false, title: 'T' } }], { author: 'ai_chat' });
+    expect(r2.snapshot.actions.find((a) => a.stableKey === 'mashq')!.whyIsAiGuess).toBe(false);
+  });
+
+  it('foydalanuvchi uchun belgi o‘zgarmaydi', () => {
+    const r = applyOps(base, [{ op: 'add_action', action: newAction('spiritual') }], { author: 'user' });
+    expect(r.snapshot.actions.find((a) => a.stableKey === 'yangi-spiritual')!.whyIsAiGuess).toBe(false);
+  });
+
+  it('AI remove+add bilan ma’naviy amal qo‘sha olmaydi', () => {
+    expect(() => applyOps(base, [
+      { op: 'remove_action', stableKey: 'namoz' },
+      { op: 'add_action', action: { ...newAction('spiritual'), stableKey: 'namoz', plannedQuantity: { count: 5 } } },
+    ], { author: 'ai_chat' })).toThrowError(/Ma’naviy/);
+  });
+
+  it('AI ma’naviy amal jadvalini va sohasini o‘zgartira olmaydi', () => {
+    expect(() => applyOps(base, [{ op: 'set_schedule', stableKey: 'namoz', scheduleRule: { kind: 'daily', time: '05:00' } }], { author: 'ai_mcp' }))
+      .toThrowError(/Ma’naviy/);
+    expect(() => applyOps(base, [{ op: 'update_action', stableKey: 'namoz', fields: { domain: 'other' } }], { author: 'ai_chat' }))
+      .toThrowError(/Ma’naviy/);
+    expect(() => applyOps(base, [{ op: 'update_action', stableKey: 'mashq', fields: { domain: 'spiritual' } }], { author: 'ai_chat' }))
+      .toThrowError(/Ma’naviy/);
+  });
+
+  it('AI ma’naviy amalni olib tashlashi (yuklamani kamaytirish) mumkin', () => {
+    const r = applyOps(base, [{ op: 'remove_action', stableKey: 'namoz' }], { author: 'ai_chat' });
+    expect(r.snapshot.actions.some((a) => a.stableKey === 'namoz')).toBe(false);
+  });
+});

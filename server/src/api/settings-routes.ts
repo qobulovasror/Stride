@@ -5,6 +5,7 @@ import { authHook, principal } from './util.js';
 import { isoDate, hhmm } from '../domain/types.js';
 import { err } from '../domain/errors.js';
 import { audit } from '../domain/proposal-service.js';
+import { CONSENT_SCOPES } from '../ai/consent.js';
 
 export async function settingsRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authHook);
@@ -41,7 +42,7 @@ export async function settingsRoutes(app: FastifyInstance) {
 
   app.put('/v1/consents', async (req) => {
     const p = principal(req);
-    const body = z.object({ scope: z.string().min(1).max(60), granted: z.boolean() }).parse(req.body);
+    const body = z.object({ scope: z.enum(CONSENT_SCOPES), granted: z.boolean() }).parse(req.body);
     await pool.query(
       `insert into consents (user_id, scope, granted) values ($1,$2,$3)
        on conflict (user_id, scope) do update set granted=excluded.granted, updated_at=now()`,
@@ -107,9 +108,9 @@ export async function settingsRoutes(app: FastifyInstance) {
     const r = await pool.query(
       `select distinct a.stable_key, a.title, pl.id as plan_id, pl.title as plan_title
          from evidence_claims e
-         join action_definitions a on e.id = any(a.evidence_claim_ids)
+         join action_definitions a on e.id = any(a.evidence_claim_ids) and a.user_id = e.user_id
          join plan_versions v on v.id = a.plan_version_id
-         join plans pl on pl.id = v.plan_id and pl.current_version_id = v.id
+         join plans pl on pl.id = v.plan_id and pl.current_version_id = v.id and pl.user_id = e.user_id
         where e.source_id=$1 and e.user_id=$2`, [id, p.userId],
     );
     return { affectedActions: r.rows };

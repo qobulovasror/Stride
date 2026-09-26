@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { auth, bearer, closeApp, importSampleJson, mcpToken, newUser, pool, testApp } from '../helpers.js';
+import { auth, bearer, closeApp, importShared, mcpToken, newUser, pool, testApp } from '../helpers.js';
 
 afterAll(async () => { await closeApp(); await pool.end(); });
 
@@ -28,7 +28,7 @@ describe('MCP tokeni /v1 yuzasiga kira olmaydi', () => {
   it('taklifni foydalanuvchi o‘rniga qabul qila olmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const { createProposal } = await import('../../src/domain/proposal-service.js');
     const prop = await createProposal(pool, { userId: u.userId, timezone: 'Asia/Tashkent', origin: 'mcp' }, {
       planId, baseVersionId: planVersionId, title: 'T', summary: 'T',
@@ -51,7 +51,7 @@ describe('MCP tokeni /v1 yuzasiga kira olmaydi', () => {
   it('rejani to‘g‘ridan-to‘g‘ri tahrirlay olmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId } = await importSampleJson(u);
+    const { planId } = await importShared(u);
     const token = await mcpToken(u, ['plan:read', 'proposal:write']);
     const res = await a.inject({
       method: 'POST', url: `/v1/plans/${planId}/edit`, headers: bearer(token),
@@ -77,7 +77,7 @@ describe('MCP tokeni /v1 yuzasiga kira olmaydi', () => {
   it('qayd yozish va o‘qish yo‘llariga ham kira olmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    await importSampleJson(u);
+    await importShared(u);
     const token = await mcpToken(u, ['record:write', 'progress:read']);
     expect((await a.inject({ method: 'GET', url: '/v1/today', headers: bearer(token) })).statusCode).toBe(403);
     expect((await a.inject({
@@ -89,7 +89,7 @@ describe('MCP tokeni /v1 yuzasiga kira olmaydi', () => {
   it('mobil token odatdagidek ishlaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    await importSampleJson(u);
+    await importShared(u);
     expect((await a.inject({ method: 'GET', url: '/v1/today', headers: auth(u) })).statusCode).toBe(200);
     expect((await a.inject({
       method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'spiritual', granted: true },

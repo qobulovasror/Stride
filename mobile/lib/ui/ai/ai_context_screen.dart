@@ -181,7 +181,7 @@ class _AiContextScreenState extends ConsumerState<AiContextScreen> {
                       Text('${f['value']}', style: t.bodyLarge),
                       const SizedBox(height: Space.sm),
                       Row(children: [
-                        ProvenanceBadge(kind: f['confidence'] == 'user_confirmed' ? 'user' : 'ai_guess'),
+                        ProvenanceBadge(kind: switch (f['confidence']) { 'user_confirmed' => 'user', 'imported' => 'from_text', _ => 'ai_guess' }),
                         if (f['origin_label'] != null) ...[
                           const SizedBox(width: Space.sm),
                           Expanded(

@@ -11,10 +11,11 @@ export class AnthropicProvider implements AiProvider {
   readonly isReal = true;
   private client: Anthropic;
 
-  constructor(apiKey: string, readonly model: string) {
+  constructor(apiKey: string, readonly model: string, timeoutMs = 60_000) {
     if (!apiKey) throw new AiUnavailableError('ANTHROPIC_API_KEY sozlanmagan');
     if (!model) throw new AiUnavailableError('AI_MODEL sozlanmagan');
-    this.client = new Anthropic({ apiKey });
+    // HTTP so'rov ichida kutiladi: uzoq osilib qolmaslik va takroriy pullik urinishlarni cheklash.
+    this.client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 1 });
   }
 
   async complete(req: AiRequest): Promise<AiResult> {

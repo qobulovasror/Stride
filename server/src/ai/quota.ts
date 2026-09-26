@@ -25,19 +25,28 @@ export async function reserveAiRequest(userId: string, kind: AiKind): Promise<{ 
       `select coalesce(sum(request_count), 0)::int as n from ai_usage where user_id=$1 and on_date=$2`,
       [userId, today],
     );
-    if ((used.rows[0].n as number) >= limit) return false;
+    if ((used.rows[0].n as number) >= limit) return 'requests' as const;
+    // Token budjeti: bitta katta so'rov ham xarajatni oshirmasligi uchun avvalgi sarf hisobga olinadi.
+    const tokens = await c.query(
+      `select coalesce(sum(tokens_in + tokens_out) filter (where user_id=$1), 0)::bigint as mine,
+              coalesce(sum(tokens_in + tokens_out), 0)::bigint as total
+         from ai_usage where on_date=$2`, [userId, today],
+    );
+    if (Number(tokens.rows[0].mine) >= config.ai.dailyTokenLimit) return 'tokens' as const;
+    if (Number(tokens.rows[0].total) >= config.ai.globalDailyTokenLimit) return 'global' as const;
     await c.query(
       `insert into ai_usage (user_id, on_date, kind, request_count) values ($1,$2,$3,1)
        on conflict (user_id, on_date, kind) do update set request_count = ai_usage.request_count + 1`,
       [userId, today, kind],
     );
-    return true;
+    return 'ok' as const;
   });
 
-  if (!ok) {
+  if (ok !== 'ok') {
+    const what = ok === 'requests' ? `so‘rov chegarasi (${limit})` : ok === 'tokens' ? 'token budjeti' : 'serverning umumiy AI budjeti';
     throw err.conflict(
-      `Kunlik AI so‘rov chegarasi (${limit}) tugadi. Ertaga yangilanadi; reja va qaydlar AI-siz ishlaydi.`,
-      { limit },
+      `Kunlik AI ${what} tugadi. Ertaga yangilanadi; reja va qaydlar AI-siz ishlaydi.`,
+      { limit, reason: ok },
     );
   }
 

@@ -1,4 +1,5 @@
 import type { Db } from '../db/pool.js';
+import type { PlanSnapshot } from '../domain/types.js';
 
 /**
  * AIga ma'lumot yuborish doiralari.
@@ -104,4 +105,20 @@ export function scopeLabel(scope: string): string {
     case 'chat_excerpts': return 'Suhbat parchalari';
     default: return scope;
   }
+}
+
+/**
+ * Ruxsat berilmagan sohalardagi amallar va faqat shunday amallardan iborat bosqichlar
+ * chiqariladi. Ichki AI konteksti va MCP bir xil qoida bilan filtrlaydi.
+ */
+export function filterSnapshot(full: PlanSnapshot, consents: ConsentMap) {
+  const actions = full.actions.filter((a) => domainAllowed(a.domain, consents));
+  const phaseHasAllowed = new Set(actions.map((a) => a.phaseKey).filter(Boolean) as string[]);
+  const phaseHadAny = new Set(full.actions.map((a) => a.phaseKey).filter(Boolean) as string[]);
+  const phases = full.phases.filter((ph) => !phaseHadAny.has(ph.stableKey) || phaseHasAllowed.has(ph.stableKey));
+  return {
+    snapshot: { ...full, phases, actions },
+    hiddenActions: full.actions.length - actions.length,
+    hiddenPhases: full.phases.length - phases.length,
+  };
 }

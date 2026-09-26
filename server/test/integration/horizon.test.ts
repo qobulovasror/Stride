@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, importShared, newUser, pool, testApp } from '../helpers.js';
 import { ensureHorizon } from '../../src/db/horizon.js';
 import { addDays, todayIn } from '../../src/domain/dates.js';
 
@@ -25,7 +25,7 @@ async function lastDate(userId: string): Promise<string> {
 describe('aylanuvchi ufq', () => {
   it('35 kun o‘tgach reja tahririsiz keyingi sessiyalar yaratiladi', async () => {
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     const today = todayIn(TZ);
     const initialLast = await lastDate(u.userId);
     expect(initialLast).toBe(addDays(today, 28));
@@ -40,7 +40,7 @@ describe('aylanuvchi ufq', () => {
 
   it('takroriy chaqiruv dublikat bermaydi', async () => {
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     const later = addDays(todayIn(TZ), 35);
 
     await ensureHorizon(pool, { userId: u.userId, today: later });
@@ -53,7 +53,7 @@ describe('aylanuvchi ufq', () => {
   it('o‘tmishdagi qaydlar va ko‘chirilgan sessiyalar tegilmaydi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     const today = todayIn(TZ);
 
     const list = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
@@ -84,7 +84,7 @@ describe('aylanuvchi ufq', () => {
   it('/v1/today o‘qishi ufqni uzaytiradi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     // Ufqni sun'iy ravishda qisqartiramiz: kelajakdagi sessiyalarni olib tashlaymiz.
     const today = todayIn(TZ);
     await pool.query(
@@ -103,7 +103,7 @@ describe('S4 — ko‘chirilgan sessiya ufqni bloklamaydi', () => {
   it('uzoqqa ko‘chirilgan sessiya bo‘lsa ham kundalik amallar yaratiladi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     const today = todayIn(TZ);
 
     // Bitta sessiyani ancha uzoqqa ko'chiramiz (reviewdagi ssenariy).
@@ -167,7 +167,7 @@ describe('S4 — ko‘chirilgan sessiya ufqni bloklamaydi', () => {
   it('chetlanish (override) va qaydlar ufq uzayganda saqlanadi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const today = todayIn(TZ);
 
     const { createProposal } = await import('../../src/domain/proposal-service.js');
@@ -196,7 +196,7 @@ describe('T1 — ufq uzayishi ko‘chirilgan sessiyani arxivlamaydi', () => {
   it('ko‘chirilgan sessiya archived_at=null bo‘lib qoladi va API javobida ko‘rinadi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     const today = todayIn(TZ);
 
     const list = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
@@ -241,7 +241,7 @@ describe('T1 — ufq uzayishi ko‘chirilgan sessiyani arxivlamaydi', () => {
   it('reja tahriri esa olib tashlangan amalning kelajakdagi sessiyalarini arxivlaydi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const today = todayIn(TZ);
 
     const { createProposal } = await import('../../src/domain/proposal-service.js');

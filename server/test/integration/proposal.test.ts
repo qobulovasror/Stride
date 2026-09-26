@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, importShared, newUser, pool, testApp } from '../helpers.js';
 import type { TestUser } from '../helpers.js';
 
 afterAll(async () => { await closeApp(); await pool.end(); });
@@ -23,7 +23,7 @@ describe('taklif va versiyalar', () => {
   it('rad etish rejani o‘zgartirmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const prop = await makeProposal(u, planId, planVersionId);
 
     const res = await a.inject({
@@ -46,7 +46,7 @@ describe('taklif va versiyalar', () => {
   it('qabul qilish atomar yangi versiya yaratadi va tarixni saqlaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const prop = await makeProposal(u, planId, planVersionId);
 
     const res = await a.inject({
@@ -74,7 +74,7 @@ describe('taklif va versiyalar', () => {
   it('eskirgan taklif yangi tahrirni bosib ketmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const stalePro = await makeProposal(u, planId, planVersionId, 'Eskiradigan taklif');
 
     // Foydalanuvchi qo'lda tahrir qiladi -> yangi versiya.
@@ -98,7 +98,7 @@ describe('taklif va versiyalar', () => {
   it('bir vaqtda ikki tasdiq: faqat bittasi o‘tadi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const p1 = await makeProposal(u, planId, planVersionId, 'Birinchi');
     const p2 = await makeProposal(u, planId, planVersionId, 'Ikkinchi');
 
@@ -116,7 +116,7 @@ describe('taklif va versiyalar', () => {
   it('rollback tarixiy bajarish qaydlarini o‘chirmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
 
     const today = await a.inject({ method: 'GET', url: '/v1/today', headers: auth(u) });
     const occ = today.json().occurrences[0];
@@ -146,7 +146,7 @@ describe('taklif va versiyalar', () => {
   it('o‘tmishga qo‘yilgan kuchga kirish sanasi bugunga siljiydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const { createProposal } = await import('../../src/domain/proposal-service.js');
     const prop = await createProposal(pool, { userId: u.userId, timezone: 'Asia/Tashkent', origin: 'mcp' }, {
       planId, baseVersionId: planVersionId, title: 'Eski sana', summary: 'test',

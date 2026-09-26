@@ -7,6 +7,7 @@ import { err } from './errors.js';
 import { isoDate } from './types.js';
 import { opsToOverrides } from './occurrence-override.js';
 import { todayIn, type IsoDate } from './dates.js';
+import { filterSnapshot, loadConsents } from '../ai/consent.js';
 
 export const proposalInput = z.object({
   planId: z.uuid(),
@@ -50,8 +51,26 @@ export async function createProposal(db: Db, ctx: ProposalContext, input: Propos
   // Operatsiyalar shu yerda ham qayta tekshiriladi: funksiya to'g'ridan-to'g'ri
   // chaqirilsa ham ruxsat etilmagan maydon (masalan `originId`) o'tib ketmaydi.
   const ops = planOps.parse(input.ops);
-  const { snapshot: after, warnings } = applyOps(before, ops, { author, dailyCapacityMin: ctx.dailyCapacityMin });
-  const diff = diffSnapshots(before, after);
+  await assertOwnedRefs(db, ctx.userId, input, ops);
+  const applyCtx = { author, dailyCapacityMin: ctx.dailyCapacityMin };
+  let visible: { diff: ReturnType<typeof diffSnapshots>; warnings: Warning[] } | null = null;
+  if (ctx.origin === 'mcp' || ctx.origin === 'ai_chat') {
+    // AI faqat ruxsat berilgan qismni ko'radi: operatsiyalar avval shu qismda tekshiriladi,
+    // shunda yashirin amal kaliti xato matni, diff yoki ogohlantirish orqali oshkor bo'lmaydi.
+    const shown = filterSnapshot(before, await loadConsents(db, ctx.userId)).snapshot;
+    const dry = applyOps(shown, ops, applyCtx);
+    visible = { diff: diffSnapshots(shown, dry.snapshot), warnings: dry.warnings };
+  }
+  let applied;
+  try {
+    applied = applyOps(before, ops, applyCtx);
+  } catch (e) {
+    if (visible) throw err.invalid('Taklif joriy reja bilan mos kelmadi');
+    throw e;
+  }
+  const { snapshot: after } = applied;
+  const warnings = visible?.warnings ?? applied.warnings;
+  const diff = visible?.diff ?? diffSnapshots(before, after);
   const today = todayIn(ctx.timezone);
   const effectiveFrom = normalizeEffectiveFrom(input.effectiveFrom, today);
   const stale = plan.rows[0].current_version_id !== input.baseVersionId;
@@ -77,6 +96,25 @@ export async function createProposal(db: Db, ctx: ProposalContext, input: Propos
     diff,
     before: { versionId: before.versionId, versionNo: before.versionNo },
   };
+}
+
+/**
+ * Taklif ichidagi dalil va manba ID lari shu foydalanuvchiniki bo'lishi shart:
+ * aks holda AI begona yoki to'qilgan UUID bilan amalni "manbali" ko'rsatadi.
+ */
+async function assertOwnedRefs(db: Db, userId: string, input: ProposalInput, ops: PlanOp[]) {
+  const claimIds = new Set(input.evidenceClaimIds);
+  for (const op of ops) {
+    if (op.op === 'add_action') op.action.evidenceClaimIds.forEach((id) => claimIds.add(id));
+    if (op.op === 'update_action') op.fields.evidenceClaimIds?.forEach((id) => claimIds.add(id));
+  }
+  const check = async (table: 'evidence_claims' | 'sources', ids: string[]) => {
+    if (!ids.length) return;
+    const r = await db.query(`select count(*)::int as n from ${table} where user_id=$1 and id = any($2::uuid[])`, [userId, ids]);
+    if (r.rows[0].n !== ids.length) throw err.invalid(`Taklifda noma’lum ${table === 'sources' ? 'manba' : 'dalil'} havolasi bor`);
+  };
+  await check('evidence_claims', [...claimIds]);
+  await check('sources', [...new Set(input.sourceIds)]);
 }
 
 export interface DecisionInput {

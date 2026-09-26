@@ -79,18 +79,35 @@ export async function importSampleJson(u: TestUser, overrides: Record<string, un
 
 /** Rozilik sahifasini ochib, forma imzosini (`exp`, `sig`) oladi — brauzer qiladigan ish. */
 export async function consentForm(base: string, clientId: string, challenge: string, scopes: string[],
-  opts: { state?: string; redirectUri?: string } = {}): Promise<URLSearchParams> {
+  opts: { state?: string; redirectUri?: string; resource?: string } = {}): Promise<URLSearchParams> {
   const redirectUri = opts.redirectUri ?? 'http://127.0.0.1:9999/cb';
   const qs = new URLSearchParams({
     client_id: clientId, redirect_uri: redirectUri, code_challenge: challenge,
     code_challenge_method: 'S256', scope: scopes.join(' '), ...(opts.state ? { state: opts.state } : {}),
+    ...(opts.resource ? { resource: opts.resource } : {}),
   });
   const html = await (await fetch(`${base}/oauth/authorize?${qs}`)).text();
   const hidden = (n: string) => new RegExp(`name="${n}" value="([^"]*)"`).exec(html)?.[1] ?? '';
   const form = new URLSearchParams({
     client_id: clientId, redirect_uri: redirectUri, state: opts.state ?? '',
-    code_challenge: challenge, exp: hidden('exp'), sig: hidden('sig'),
+    code_challenge: challenge, resource: hidden('resource'), exp: hidden('exp'), sig: hidden('sig'),
   });
   for (const s of scopes) form.append('scope', s);
   return form;
+}
+
+/** Sog'liq va ma'naviy sohalarni AIga ochadi — AI takliflari shu amallarga tegadigan testlar uchun. */
+export async function shareAllWithAi(u: TestUser) {
+  for (const scope of ['health_records', 'spiritual']) {
+    await pool.query(
+      `insert into consents (user_id, scope, granted) values ($1,$2,true)
+       on conflict (user_id, scope) do update set granted=true`, [u.userId, scope],
+    );
+  }
+}
+
+/** Namuna reja + AIga to'liq ruxsat. */
+export async function importShared(u: TestUser, overrides: Record<string, unknown> = {}) {
+  await shareAllWithAi(u);
+  return importSampleJson(u, overrides);
 }

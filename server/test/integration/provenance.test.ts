@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, importShared, newUser, pool, testApp } from '../helpers.js';
 
 afterAll(async () => { await closeApp(); await pool.end(); });
 
@@ -18,7 +18,7 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
   it('bitta maydon tahriridan keyin ham manba ochiladi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId } = await importSampleJson(u);
+    const { planId } = await importShared(u);
 
     const before = await originOf(u, planId, 'tez-yurish');
     expect(before).toBeTruthy();
@@ -41,7 +41,7 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
   it('rollbackdan keyin ham saqlanadi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const before = await originOf(u, planId, 'tez-yurish');
 
     await a.inject({
@@ -58,7 +58,7 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
   it('AI kelib chiqishni o‘zgartira olmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const before = await originOf(u, planId, 'tez-yurish');
 
     const { createProposal } = await import('../../src/domain/proposal-service.js');
@@ -76,7 +76,8 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
   it('MCP get_action_sources tahrirdan keyin ham kelib chiqishni beradi', async () => {
     const a = await testApp();
     const u = await newUser();
-    const { planId } = await importSampleJson(u);
+    const { planId } = await importShared(u);
+    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope: 'health_records', granted: true } });
     await a.inject({
       method: 'POST', url: `/v1/plans/${planId}/edit`, headers: auth(u),
       payload: { reason: 'x', ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 35 } }] },
@@ -86,7 +87,7 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
     const server = buildMcpServer({
       userId: u.userId, timezone: 'Asia/Tashkent', kind: 'mcp',
       grantId: '00000000-0000-0000-0000-000000000000', clientId: null,
-      scopes: ['plan:read', 'sources:read'],
+      scopes: ['plan:read', 'sources:read'], audience: null,
     });
     // Ichki vosita ro'yxatidan foydalanamiz (to'liq protokol testi `mcp.test.ts` da).
     const registered = (server as unknown as {

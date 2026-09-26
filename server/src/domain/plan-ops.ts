@@ -37,12 +37,20 @@ export interface Warning {
 }
 
 const AI_AUTHORS: OpAuthor[] = ['ai_chat', 'ai_mcp', 'import'];
+/** Til modeli yozgan operatsiyalar (import foydalanuvchining o'z matnidan). */
+const LLM_AUTHORS: OpAuthor[] = ['ai_chat', 'ai_mcp'];
 
-/** Ma'naviy amalda AI yuklamani o'zi oshira olmaydi (boshqa sohaning algoritmi ko'chirilmaydi). */
+const SPIRITUAL_LOCK_MSG = 'Ma’naviy amal yuklamasini AI o‘zi oshira olmaydi; foydalanuvchi o‘zi kiritadi';
+
+/**
+ * Ma'naviy amalda AI yuklamani o'zi oshira olmaydi (boshqa sohaning algoritmi ko'chirilmaydi).
+ * Jadval va soha almashtirish ham yuklama: aks holda `set_schedule` yoki domenni
+ * o'zgartirish orqali cheklov aylanib o'tiladi.
+ */
 function blocksSpiritualLoadChange(author: OpAuthor, domain: string, fields: Record<string, unknown>): boolean {
   if (!AI_AUTHORS.includes(author)) return false;
-  if (domain !== 'spiritual') return false;
-  return 'plannedQuantity' in fields || 'durationMin' in fields;
+  if (domain !== 'spiritual' && fields.domain !== 'spiritual') return false;
+  return ['plannedQuantity', 'durationMin', 'scheduleRule', 'domain'].some((k) => k in fields);
 }
 
 export function applyOps(
@@ -79,18 +87,24 @@ export function applyOps(
       case 'add_action': {
         if (findAction(op.action.stableKey)) throw err.invalid(`Amal kaliti takrorlandi: ${op.action.stableKey}`);
         if (op.action.phaseKey && !findPhase(op.action.phaseKey)) throw err.notFound(`Bosqich ${op.action.phaseKey}`);
-        next.actions.push(op.action);
+        // `remove_action` + `add_action` bilan ma'naviy cheklovni aylanib o'tib bo'lmaydi.
+        if (LLM_AUTHORS.includes(ctx.author) && op.action.domain === 'spiritual') throw err.forbidden(SPIRITUAL_LOCK_MSG);
+        // AI yozgan "nega aynan siz uchun" doim taxmin sifatida belgilanadi.
+        next.actions.push(LLM_AUTHORS.includes(ctx.author) ? { ...op.action, whyIsAiGuess: true } : op.action);
         break;
       }
       case 'update_action': {
         const a = findAction(op.stableKey);
         if (!a) throw err.notFound(`Amal ${op.stableKey}`);
         if (a.lockedByUser && AI_AUTHORS.includes(ctx.author)) throw err.locked(op.stableKey);
-        if (blocksSpiritualLoadChange(ctx.author, a.domain, op.fields)) {
-          throw err.forbidden('Ma’naviy amal yuklamasini AI o‘zi oshira olmaydi; foydalanuvchi o‘zi kiritadi');
-        }
+        if (blocksSpiritualLoadChange(ctx.author, a.domain, op.fields)) throw err.forbidden(SPIRITUAL_LOCK_MSG);
         if (op.fields.phaseKey && !findPhase(op.fields.phaseKey)) throw err.notFound(`Bosqich ${op.fields.phaseKey}`);
-        Object.assign(a, op.fields);
+        const fields = { ...op.fields };
+        if (LLM_AUTHORS.includes(ctx.author)) {
+          if (fields.whyForYou !== undefined) fields.whyIsAiGuess = true;
+          else delete fields.whyIsAiGuess;
+        }
+        Object.assign(a, fields);
         break;
       }
       case 'remove_action': {
@@ -104,6 +118,7 @@ export function applyOps(
         const a = findAction(op.stableKey);
         if (!a) throw err.notFound(`Amal ${op.stableKey}`);
         if (a.lockedByUser && AI_AUTHORS.includes(ctx.author)) throw err.locked(op.stableKey);
+        if (blocksSpiritualLoadChange(ctx.author, a.domain, { scheduleRule: op.scheduleRule })) throw err.forbidden(SPIRITUAL_LOCK_MSG);
         a.scheduleRule = op.scheduleRule;
         break;
       }

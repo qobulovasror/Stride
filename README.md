@@ -162,8 +162,14 @@ Server haqiqiy MCP protokolini (Streamable HTTP) `POST /mcp` da beradi. Ulanish 
 1. Mijoz `GET /.well-known/oauth-protected-resource` va `/.well-known/oauth-authorization-server` ni o'qiydi.
 2. `POST /oauth/register` — dinamik mijoz ro'yxati.
 3. `GET /oauth/authorize` — brauzerda rozilik sahifasi (kirish + ruxsatlar).
-4. `POST /oauth/token` — `code_verifier` bilan token.
-5. `POST /mcp` — `Authorization: Bearer <token>`.
+4. `POST /oauth/token` — `code_verifier` bilan token. Access token 1 soat, refresh token 90 kun;
+   `grant_type=refresh_token` har safar yangi juftlik beradi, eski refresh token qayta kelsa ulanish yopiladi.
+   Ixtiyoriy `resource` (RFC 8707) faqat `<PUBLIC_URL>/mcp` bo'lishi mumkin.
+5. `POST /mcp` — `Authorization: Bearer <token>`. Brauzerdan kelgan so'rovning `Origin` i
+   `PUBLIC_URL` yoki `CORS_ORIGINS` da bo'lishi shart.
+
+MCP vositalari ham **Sozlamalar → Ma'lumot ulashish** ruxsatlariga bo'ysunadi: sog'liq (mashq, uyqu,
+ovqat) va ma'naviy sohalar yoqilmaguncha tashqi AI ularni ko'rmaydi (`withheld` maydoni buni bildiradi).
 
 Vositalar: `get_plan`, `get_progress_summary`, `get_action_sources`, `propose_plan_import`, `propose_plan_patch`.
 

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, importShared, newUser, pool, testApp } from '../helpers.js';
 import { addDays, todayIn } from '../../src/domain/dates.js';
 
 afterAll(async () => { await closeApp(); await pool.end(); });
@@ -14,7 +14,7 @@ describe('T2 — /v1/occurrences to‘liq sessiya ko‘rinishini qaytaradi', () 
   it('yo‘riqnoma, miqdor, maqsad, manba va qaydlar interval javobida ham bor', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    await importSampleJson(u);
+    await importShared(u);
     const today = todayIn(TZ);
 
     const todayRes = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
@@ -51,7 +51,7 @@ describe('T2 — /v1/occurrences to‘liq sessiya ko‘rinishini qaytaradi', () 
   it('chetlanish (override) interval javobida ham qo‘llanadi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const today = todayIn(TZ);
 
     const { createProposal } = await import('../../src/domain/proposal-service.js');

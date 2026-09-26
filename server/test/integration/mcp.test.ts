@@ -53,7 +53,7 @@ async function connectOAuth(u: TestUser, scopes: string[], password = 'parol1234
     }),
   });
   expect(tok.status).toBe(200);
-  return { ...(await tok.json() as { access_token: string }), client_id, verifier, code };
+  return { ...(await tok.json() as { access_token: string; refresh_token: string }), client_id, verifier, code };
 }
 
 async function mcpClient(token: string) {
@@ -68,6 +68,14 @@ async function mcpClient(token: string) {
 function payload(res: unknown) {
   const r = res as { content: Array<{ type: string; text: string }>; isError?: boolean };
   return { isError: !!r.isError, data: JSON.parse(r.content[0]!.text) };
+}
+
+/** Sog'liq va ma'naviy sohalarni tashqi AIga ochish (standart holatda yopiq). */
+async function grantAll(u: TestUser) {
+  const a = await testApp();
+  for (const scope of ['health_records', 'spiritual']) {
+    await a.inject({ method: 'PUT', url: '/v1/consents', headers: auth(u), payload: { scope, granted: true } });
+  }
 }
 
 describe('MCP serveri', () => {
@@ -114,6 +122,7 @@ describe('MCP serveri', () => {
   it('vositalar ro‘yxati va reja o‘qish ishlaydi', async () => {
     const u = await newUser();
     await importSampleJson(u);
+    await grantAll(u);
     const { access_token } = await connectOAuth(u, ['plan:read', 'progress:read', 'sources:read', 'proposal:write']);
     const client = await mcpClient(access_token);
 
@@ -164,6 +173,7 @@ describe('MCP serveri', () => {
     const a = await testApp();
     const u = await newUser();
     const { planId, planVersionId } = await importSampleJson(u);
+    await grantAll(u);
     const { access_token } = await connectOAuth(u, ['plan:read', 'proposal:write']);
     const client = await mcpClient(access_token);
 
@@ -196,6 +206,7 @@ describe('MCP serveri', () => {
   it('domen qoidasini buzgan ops qabul qilinmaydi', async () => {
     const u = await newUser();
     const { planVersionId } = await importSampleJson(u);
+    await grantAll(u);
     const { access_token } = await connectOAuth(u, ['plan:read', 'proposal:write']);
     const client = await mcpClient(access_token);
 
@@ -219,6 +230,87 @@ describe('MCP serveri', () => {
     expect(spiritual.isError).toBe(true);
     expect(spiritual.data.error).toMatch(/Ma’naviy/);
     await client.close();
+  });
+
+  it('ulashish ruxsati berilmagan sohalar MCP ga chiqmaydi', async () => {
+    const u = await newUser();
+    await importSampleJson(u);
+    const { access_token } = await connectOAuth(u, ['plan:read', 'progress:read', 'sources:read']);
+    const client = await mcpClient(access_token);
+    try {
+      const plan = payload(await client.callTool({ name: 'get_plan', arguments: {} }));
+      expect(plan.data.snapshot.actions).toHaveLength(0);
+      expect(plan.data.withheld.actions).toBe(5);
+      const src = payload(await client.callTool({ name: 'get_action_sources', arguments: { actionStableKey: 'bomdod-namozi' } }));
+      expect(src.isError).toBe(true);
+      const progress = payload(await client.callTool({ name: 'get_progress_summary', arguments: {} }));
+      expect(progress.data.summary.total).toBe(0);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('refresh token aylanadi; eski refresh qayta ishlatilsa ulanish yopiladi', async () => {
+    const u = await newUser();
+    const first = await connectOAuth(u, ['plan:read']);
+    expect(first.refresh_token).toMatch(/^str_/);
+    const refresh = (rt: string) => fetch(`${base}/oauth/token`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: rt, client_id: first.client_id }),
+    });
+    const r1 = await refresh(first.refresh_token);
+    expect(r1.status).toBe(200);
+    const second = await r1.json() as { access_token: string; refresh_token: string; expires_in: number };
+    expect(second.expires_in).toBe(3600);
+    // Eski access token endi ishlamaydi, yangisi ishlaydi.
+    const client = await mcpClient(second.access_token);
+    await client.close();
+    await expect(mcpClient(first.access_token)).rejects.toThrow();
+    // Darhol qayta urinish (javob yo'qolgan bo'lishi mumkin) ulanishni yopmaydi.
+    expect((await refresh(first.refresh_token)).status).toBe(400);
+    const c2 = await mcpClient(second.access_token);
+    await c2.close();
+    // Keyinroq eski refresh token qayta kelsa — o'g'irlik belgisi: butun ulanish yopiladi.
+    await pool.query(`update access_grants set refreshed_at = now() - interval '1 minute' where user_id=$1 and kind='mcp'`, [u.userId]);
+    expect((await refresh(first.refresh_token)).status).toBe(400);
+    expect((await refresh(second.refresh_token)).status).toBe(400);
+    await expect(mcpClient(second.access_token)).rejects.toThrow();
+  });
+
+  it('taklif orqali yashirin amal mavjudligi yoki mazmuni oshkor bo‘lmaydi', async () => {
+    const u = await newUser();
+    const { planVersionId } = await importSampleJson(u);
+    const { access_token } = await connectOAuth(u, ['plan:read', 'proposal:write']);
+    const client = await mcpClient(access_token);
+    try {
+      const call = (ops: unknown[]) => client.callTool({ name: 'propose_plan_patch', arguments: { baseVersionId: planVersionId, title: 't', summary: 's', ops } });
+      const hidden = payload(await call([{ op: 'remove_action', stableKey: 'bomdod-namozi' }]));
+      const missing = payload(await call([{ op: 'remove_action', stableKey: 'yoq-amal' }]));
+      expect(hidden.isError).toBe(true);
+      expect(hidden.data.error).toBe(missing.data.error.replace('yoq-amal', 'bomdod-namozi'));
+      expect(JSON.stringify(hidden.data)).not.toContain('Bomdod namozi');
+      const collide = payload(await call([{ op: 'add_action', action: { stableKey: 'tez-yurish', title: 'X', domain: 'other', scheduleRule: { kind: 'daily' } } }]));
+      expect(collide.isError).toBe(true);
+      expect(collide.data.error).not.toMatch(/takrorlandi/);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('boshqa resurs uchun token so‘ralmaydi va begona Origin rad etiladi', async () => {
+    const r = await fetch(`${base}/oauth/token`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: 'x', client_id: 'y', resource: 'https://other.example/mcp' }),
+    });
+    expect((await r.json() as { error: string }).error).toBe('invalid_target');
+    const u = await newUser();
+    const { access_token } = await connectOAuth(u, ['plan:read']);
+    const o = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${access_token}`, origin: 'https://evil.example' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(o.status).toBe(403);
   });
 
   it('ulanishni bekor qilish tokenni darhol ishlamas qiladi', async () => {

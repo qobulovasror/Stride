@@ -12,6 +12,7 @@ import { actionDefinitionInput, actionPatchFields, isoDate, phaseInput } from '.
 import { err } from '../domain/errors.js';
 import { todayIn } from '../domain/dates.js';
 import { audit } from '../domain/proposal-service.js';
+import { config } from '../lib/config.js';
 
 export const JSON_IMPORT_VERSION = 1;
 
@@ -133,6 +134,9 @@ async function findOverlappingPlans(userId: string, keys: string[]) {
 
 async function extractWithAi(content: string, userId: string) {
   const p = aiProvider();
+  if (content.length > config.ai.maxImportChars) {
+    throw err.invalid(`Matn AI bilan ajratish uchun juda uzun (${content.length} belgi, chegara ${config.ai.maxImportChars}). Qismlarga bo‘lib yoki JSON formatida kiriting.`);
+  }
   // Import ham kunlik AI chegarasiga kiradi va kvota chaqiruvdan oldin band qilinadi.
   const reservation = await reserveAiRequest(userId, 'import');
   let res;
@@ -268,7 +272,7 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
         `insert into profile_facts (user_id, category, label, value, confidence, origin_id, valid_from)
          values ($1,$2,$3,$4,$5,$6,$7)`,
         [ctx.userId, con.category, con.label, con.value,
-         con.confidence === 'from_text' ? 'user_confirmed' : 'ai_inferred', originId, startOn],
+         con.confidence === 'from_text' ? 'imported' : 'ai_inferred', originId, startOn],
       );
     }
 

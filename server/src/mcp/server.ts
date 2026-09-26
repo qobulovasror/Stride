@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { principalFromToken, requireScope, type Principal } from '../lib/auth.js';
-import { config } from '../lib/config.js';
+import { config, mcpResource } from '../lib/config.js';
 import { loadSnapshot } from '../db/plan-repo.js';
 import { loadOccurrenceRecords } from '../db/stats-repo.js';
 import { summarize, weeklySeries } from '../domain/stats.js';
@@ -13,6 +13,8 @@ import { createProposal, dailyCapacity } from '../domain/proposal-service.js';
 import { planOps } from '../domain/plan-ops.js';
 import { startImport } from '../ai/import-service.js';
 import { isoDate } from '../domain/types.js';
+import { DomainError } from '../domain/errors.js';
+import { domainAllowed, filterSnapshot, loadConsents, withheldDomains } from '../ai/consent.js';
 
 /** MCP javoblarida ma'lumot qachon serverga sinxronlanganini ko'rsatamiz. */
 async function syncInfo(userId: string) {
@@ -36,6 +38,16 @@ const fail = (message: string, detail?: unknown) => ({
   isError: true, content: [{ type: 'text' as const, text: JSON.stringify({ error: message, detail }, null, 2) }],
 });
 
+/** Faqat foydalanuvchiga mo'ljallangan (domen) xabarlar tashqariga chiqadi; ichki xato matni yashiriladi. */
+function failFrom(e: unknown) {
+  if (e instanceof DomainError) return fail(e.message, e.detail);
+  if (e instanceof z.ZodError) return fail('Kiritilgan ma’lumot noto‘g‘ri', e.issues.slice(0, 6));
+  return fail('Ichki xato');
+}
+
+/** MCP ham ilovadagi "Ma'lumot ulashish" ruxsatlariga bo'ysunadi: tashqi AI ham AI. */
+const WITHHELD_NOTE = 'Foydalanuvchi ruxsat bermagan sohalar berilmadi (Sozlamalar → Ma’lumot ulashish).';
+
 /** Har so'rov uchun alohida server: foydalanuvchi TOKENDAN aniqlanadi, argumentdagi IDga ishonilmaydi. */
 export function buildMcpServer(p: Principal): McpServer {
   const server = new McpServer(
@@ -53,9 +65,14 @@ export function buildMcpServer(p: Principal): McpServer {
       requireScope(p, 'plan:read');
       const plan = await resolvePlan(p.userId, planId);
       if (!plan?.current_version_id) return fail('Reja topilmadi');
-      const snapshot = await loadSnapshot(pool, plan.id, plan.current_version_id);
-      return ok({ plan: { id: plan.id, title: plan.title }, snapshot, sync: await syncInfo(p.userId) });
-    } catch (e) { return fail((e as Error).message); }
+      const consents = await loadConsents(pool, p.userId);
+      const f = filterSnapshot(await loadSnapshot(pool, plan.id, plan.current_version_id), consents);
+      return ok({
+        plan: { id: plan.id, title: plan.title }, snapshot: f.snapshot,
+        ...(f.hiddenActions ? { withheld: { actions: f.hiddenActions, phases: f.hiddenPhases, domains: withheldDomains(consents), note: WITHHELD_NOTE } } : {}),
+        sync: await syncInfo(p.userId),
+      });
+    } catch (e) { return failFrom(e); }
   });
 
   server.registerTool('get_progress_summary', {
@@ -74,13 +91,16 @@ export function buildMcpServer(p: Principal): McpServer {
       const f = from ? isoDate.parse(from) : addDays(today, -27);
       const t = to ? isoDate.parse(to) : today;
       const plan = await resolvePlan(p.userId, planId);
-      const records = await loadOccurrenceRecords(pool, p.userId, f, t, plan?.id);
+      const consents = await loadConsents(pool, p.userId);
+      const all = await loadOccurrenceRecords(pool, p.userId, f, t, plan?.id);
+      const records = all.filter((r) => domainAllowed(r.domain, consents));
       return ok({
         summary: summarize(records, f, t, today),
         weeklySeries: weeklySeries(records, f, t, today),
+        ...(records.length < all.length ? { withheld: { domains: withheldDomains(consents), note: WITHHELD_NOTE } } : {}),
         sync: await syncInfo(p.userId),
       });
-    } catch (e) { return fail((e as Error).message); }
+    } catch (e) { return failFrom(e); }
   });
 
   server.registerTool('get_action_sources', {
@@ -94,7 +114,7 @@ export function buildMcpServer(p: Principal): McpServer {
       const plan = await resolvePlan(p.userId, planId);
       if (!plan?.current_version_id) return fail('Reja topilmadi');
       const a = await pool.query(
-        `select a.stable_key, a.title, a.origin_id, a.evidence_claim_ids, a.review_condition,
+        `select a.stable_key, a.title, a.domain, a.origin_id, a.evidence_claim_ids, a.review_condition,
                 o.kind as origin_kind, o.label as origin_label, o.excerpt_start, o.excerpt_end, d.content
            from action_definitions a
            left join origins o on o.id = a.origin_id
@@ -104,6 +124,7 @@ export function buildMcpServer(p: Principal): McpServer {
       );
       if (!a.rows[0]) return fail('Amal topilmadi');
       const row = a.rows[0];
+      if (!domainAllowed(row.domain, await loadConsents(pool, p.userId))) return fail(WITHHELD_NOTE);
       const claims = row.evidence_claim_ids?.length
         ? (await pool.query(
             `select e.claim_text, e.strength, s.title, s.url, s.status, s.checked_on
@@ -120,7 +141,7 @@ export function buildMcpServer(p: Principal): McpServer {
         note: 'Havola borligi tavsiyani ilmiy tasdiqlangan qilmaydi; strength maydoniga qarang.',
         sync: await syncInfo(p.userId),
       });
-    } catch (e) { return fail((e as Error).message); }
+    } catch (e) { return failFrom(e); }
   });
 
   server.registerTool('propose_plan_import', {
@@ -141,7 +162,7 @@ export function buildMcpServer(p: Principal): McpServer {
           ? 'Bu matn avval import qilingan; dublikat yaratilmadi.'
           : 'Import qoralamasi yaratildi. Foydalanuvchi ilovada tekshirib faollashtiradi.',
       });
-    } catch (e) { return fail((e as Error).message); }
+    } catch (e) { return failFrom(e); }
   });
 
   server.registerTool('propose_plan_patch', {
@@ -183,7 +204,7 @@ export function buildMcpServer(p: Principal): McpServer {
           ? 'Reja shu orada yangilangan: taklif eskirgan deb belgilandi va qo‘llanmaydi. get_plan ni qayta chaqiring.'
           : 'Taklif foydalanuvchiga yuborildi. Tasdiqlanmaguncha reja o‘zgarmaydi.',
       });
-    } catch (e) { return fail((e as Error).message); }
+    } catch (e) { return failFrom(e); }
   });
 
   return server;
@@ -198,7 +219,13 @@ export async function mcpRoutes(app: FastifyInstance) {
     const auth = req.headers.authorization;
     const token = auth?.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null;
     const principal = token ? await principalFromToken(token) : null;
-    if (!principal || principal.kind !== 'mcp') {
+    // MCP spec: DNS rebinding himoyasi — brauzerdan kelgan so'rov faqat ruxsat etilgan manbadan.
+    const origin = req.headers.origin;
+    if (origin && origin !== new URL(config.publicUrl).origin && !config.corsOrigins.includes(origin)) {
+      return reply.status(403).send({ error: 'forbidden_origin' });
+    }
+    // RFC 8707: boshqa resurs uchun berilgan token bu yerda qabul qilinmaydi.
+    if (!principal || principal.kind !== 'mcp' || (principal.audience !== null && principal.audience !== mcpResource())) {
       return reply
         .header('WWW-Authenticate', `Bearer resource_metadata="${config.publicUrl}/.well-known/oauth-protected-resource"`)
         .status(401)

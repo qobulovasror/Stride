@@ -13,7 +13,7 @@ export function mockAllowed(): boolean {
 export function aiProvider(): AiProvider {
   if (cached) return cached;
   if (config.ai.provider === 'anthropic') {
-    cached = new AnthropicProvider(config.ai.apiKey, config.ai.model);
+    cached = new AnthropicProvider(config.ai.apiKey, config.ai.model, config.ai.timeoutMs);
   } else {
     if (!mockAllowed()) {
       throw new AiUnavailableError(

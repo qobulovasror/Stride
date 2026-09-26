@@ -4,8 +4,9 @@ import { loadOccurrenceRecords } from '../db/stats-repo.js';
 import { summarize, weeklySeries, type OccurrenceRecord } from '../domain/stats.js';
 import { addDays, todayIn, type IsoDate } from '../domain/dates.js';
 import type { PlanSnapshot } from '../domain/types.js';
+import { neutralizeTags as n } from './prompts.js';
 import {
-  CONSENT_SCOPES, domainAllowed, grantedScopes, loadConsents, withheldDomains,
+  CONSENT_SCOPES, domainAllowed, filterSnapshot, grantedScopes, loadConsents, withheldDomains,
   type ConsentMap, type ConsentScope,
 } from './consent.js';
 
@@ -75,22 +76,13 @@ export async function buildAiContext(
 
   if (plan?.current_version_id) {
     const full = await loadSnapshot(db, plan.id, plan.current_version_id);
-    const allowed = full.actions.filter((a) => domainAllowed(a.domain, consents));
-    const hidden = full.actions.length - allowed.length;
-
     // Bosqich nomlari ham mazmun oshkor qiladi: agar bosqichdagi BARCHA amallar
     // yashirilgan bo'lsa, bosqichning o'zi ham promptga kirmaydi.
-    const allowedKeys = new Set(allowed.map((a) => a.stableKey));
-    const phaseHasAllowed = new Set(allowed.map((a) => a.phaseKey).filter(Boolean) as string[]);
-    const phaseHadAny = new Set(full.actions.map((a) => a.phaseKey).filter(Boolean) as string[]);
-    const visiblePhases = full.phases.filter(
-      (ph) => !phaseHadAny.has(ph.stableKey) || phaseHasAllowed.has(ph.stableKey),
-    );
-    const hiddenPhases = full.phases.length - visiblePhases.length;
-
-    snapshot = { ...full, phases: visiblePhases, actions: allowed };
-    if (hidden > 0) withheld.push(`${hidden} ta yopiq sohadagi amal`);
-    if (hiddenPhases > 0) withheld.push(`${hiddenPhases} ta bosqich`);
+    const filtered = filterSnapshot(full, consents);
+    snapshot = filtered.snapshot;
+    if (filtered.hiddenActions > 0) withheld.push(`${filtered.hiddenActions} ta yopiq sohadagi amal`);
+    if (filtered.hiddenPhases > 0) withheld.push(`${filtered.hiddenPhases} ta bosqich`);
+    const allowedKeys = new Set(snapshot.actions.map((a) => a.stableKey));
     allowedActionKeys = allowedKeys;
 
     const from = options.from ?? addDays(today, -13);
@@ -122,22 +114,27 @@ export async function buildAiContext(
   };
 }
 
+/** Import qilingan fakt foydalanuvchi tasdiqlagan fakt bilan teng ishonchli emas. */
+const FACT_LABEL: Record<string, string> = {
+  user_confirmed: 'tasdiqlangan', imported: 'importdan', ai_inferred: 'AI taxmini',
+};
+
 export function renderContext(ctx: AiContext): string {
   const lines: string[] = [`<bugun>${ctx.today}</bugun>`];
   if (ctx.facts.length) {
     lines.push('<profil>');
     for (const f of ctx.facts) {
-      lines.push(`- [${f.confidence === 'user_confirmed' ? 'tasdiqlangan' : 'AI taxmini'}] ${f.label}: ${f.value}${f.validTo ? ` (amal qiladi: ${f.validTo} gacha)` : ''}`);
+      lines.push(`- [${FACT_LABEL[f.confidence] ?? 'AI taxmini'}] ${n(f.label)}: ${n(f.value)}${f.validTo ? ` (amal qiladi: ${f.validTo} gacha)` : ''}`);
     }
     lines.push('</profil>');
   }
   if (ctx.snapshot) {
     lines.push(`<reja versiya="${ctx.snapshot.versionNo}" id="${ctx.snapshot.versionId}">`);
     for (const ph of ctx.snapshot.phases) {
-      lines.push(`  bosqich ${ph.stableKey} (${ph.horizon}, ${ph.status}): ${ph.title}${ph.startsOn ? ` ${ph.startsOn}..${ph.endsOn ?? ''}` : ''}`);
+      lines.push(`  bosqich ${ph.stableKey} (${ph.horizon}, ${ph.status}): ${n(ph.title)}${ph.startsOn ? ` ${ph.startsOn}..${ph.endsOn ?? ''}` : ''}`);
     }
     for (const a of ctx.snapshot.actions) {
-      lines.push(`  amal ${a.stableKey} [${a.domain}]${a.lockedByUser ? ' [QULFLANGAN]' : ''}: ${a.title} · ${JSON.stringify(a.scheduleRule)} · ${a.durationMin ?? '?'} daq · reja: ${JSON.stringify(a.plannedQuantity ?? {})}`);
+      lines.push(`  amal ${a.stableKey} [${a.domain}]${a.lockedByUser ? ' [QULFLANGAN]' : ''}: ${n(a.title)} · ${JSON.stringify(a.scheduleRule)} · ${a.durationMin ?? '?'} daq · reja: ${n(JSON.stringify(a.plannedQuantity ?? {}))}`);
     }
     lines.push('</reja>');
   }

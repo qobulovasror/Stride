@@ -55,9 +55,18 @@ export const config = {
     apiKey: process.env.ANTHROPIC_API_KEY ?? '',
     maxOutputTokens: Number(process.env.AI_MAX_OUTPUT_TOKENS ?? 4096),
     dailyRequestLimit: Number(process.env.AI_DAILY_REQUEST_LIMIT ?? 60),
+    /** So'rov sonidan tashqari xarajat chegarasi: foydalanuvchi va butun server bo'yicha kunlik token. */
+    dailyTokenLimit: positiveInt('AI_DAILY_TOKEN_LIMIT', 300_000),
+    globalDailyTokenLimit: positiveInt('AI_GLOBAL_DAILY_TOKEN_LIMIT', 5_000_000),
+    /** AI orqali ajratiladigan import matnining eng katta hajmi (belgi). JSON importi AI siz. */
+    maxImportChars: positiveInt('AI_MAX_IMPORT_CHARS', 60_000),
+    timeoutMs: positiveInt('AI_TIMEOUT_MS', 60_000),
   },
   /** Namuna ma'lumot faqat shu bayroq bilan yaratiladi. */
   demoMode: process.env.DEMO_MODE === 'true',
 } as const;
 
 export type Config = typeof config;
+
+/** RFC 8707: bu server beradigan MCP tokenlarining yagona auditoriyasi. */
+export const mcpResource = () => `${config.publicUrl}/mcp`;

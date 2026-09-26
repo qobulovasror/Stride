@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, importShared, newUser, pool, testApp } from '../helpers.js';
 import { addDays, todayIn } from '../../src/domain/dates.js';
 import type { TestUser } from '../helpers.js';
 
@@ -32,7 +32,7 @@ describe('taklif doirasi', () => {
   it('"faqat bugun" ertangi sessiyani o‘zgartirmaydi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const today = todayIn(TZ);
     const tomorrow = addDays(today, 1);
 
@@ -57,7 +57,7 @@ describe('taklif doirasi', () => {
   it('"bundan keyingi takrorlar" ertaga ham qo‘llanadi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const today = todayIn(TZ);
 
     const prop = await proposeDuration(u, planId, planVersionId, 'future_occurrences', 40);
@@ -73,7 +73,7 @@ describe('taklif doirasi', () => {
   it('"faqat bugun" doirasida reja tuzilmasini o‘zgartirib bo‘lmaydi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const { createProposal } = await import('../../src/domain/proposal-service.js');
     const prop = await createProposal(pool, { userId: u.userId, timezone: TZ, origin: 'ai_chat' }, {
       planId, baseVersionId: planVersionId, title: 'Yangi amal', summary: 'test',
@@ -97,7 +97,7 @@ describe('taklif doirasi', () => {
   it('bugungi chetlanish qayd etilgan sessiyani buzmaydi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
     const today = todayIn(TZ);
 
     const list = await a.inject({ method: 'GET', url: `/v1/today?date=${today}`, headers: auth(u) });
@@ -134,7 +134,7 @@ describe('S5 — takliflarning eskirishi', () => {
   it('bir kunlik chetlanish boshqa taklifni eskirtirmaydi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
 
     const other = await pendingProposal(u, planId, planVersionId, 'nonushta', 'Ertangi ovqat rejasi');
     const todayOnly = await proposeDuration(u, planId, planVersionId, 'today', 5);
@@ -159,7 +159,7 @@ describe('S5 — takliflarning eskirishi', () => {
   it('versiya o‘zgarganda faqat eski bazali takliflar eskiradi', async () => {
     const a = await testApp();
     const u = await newUser(TZ);
-    const { planId, planVersionId } = await importSampleJson(u);
+    const { planId, planVersionId } = await importShared(u);
 
     const old = await pendingProposal(u, planId, planVersionId, 'nonushta', 'Eski bazali');
     const applied = await pendingProposal(u, planId, planVersionId, 'tez-yurish', 'Qabul qilinadigan');

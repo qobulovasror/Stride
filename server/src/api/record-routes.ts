@@ -115,9 +115,14 @@ export async function recordRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
     const r = await pool.query(
       `update scheduled_occurrences set is_rest=true, status='rest', updated_at=now()
-        where id=$1 and user_id=$2 returning *`, [id, p.userId],
+        where id=$1 and user_id=$2 and status in ('planned', 'rest') returning *`, [id, p.userId],
     );
-    if (!r.rows[0]) throw err.notFound('Sessiya');
+    if (!r.rows[0]) {
+      const exists = await pool.query('select 1 from scheduled_occurrences where id=$1 and user_id=$2', [id, p.userId]);
+      if (!exists.rowCount) throw err.notFound('Sessiya');
+      // Qayd yozilgan sessiya dam kuniga aylantirilmaydi — bajarilgan natija yo'qolmasin.
+      throw err.conflict('Sessiya allaqachon qayd etilgan');
+    }
     return { occurrence: r.rows[0] };
   });
 

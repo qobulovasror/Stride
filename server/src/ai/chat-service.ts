@@ -14,22 +14,6 @@ import { config } from '../lib/config.js';
 import { recordAiTokens, reserveAiRequest } from './quota.js';
 import { err } from '../domain/errors.js';
 
-async function checkAndCountUsage(db: Db, userId: string, kind: string, usage: { inputTokens: number; outputTokens: number }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const r = await db.query('select coalesce(sum(request_count),0)::int as n from ai_usage where user_id=$1 and on_date=$2', [userId, today]);
-  if (r.rows[0].n >= config.ai.dailyRequestLimit) {
-    throw err.conflict(`Kunlik AI so‘rov chegarasi (${config.ai.dailyRequestLimit}) tugadi`);
-  }
-  await db.query(
-    `insert into ai_usage (user_id, on_date, kind, request_count, tokens_in, tokens_out) values ($1,$2,$3,1,$4,$5)
-     on conflict (user_id, on_date, kind) do update
-       set request_count = ai_usage.request_count + 1,
-           tokens_in = ai_usage.tokens_in + excluded.tokens_in,
-           tokens_out = ai_usage.tokens_out + excluded.tokens_out`,
-    [userId, today, kind, usage.inputTokens, usage.outputTokens],
-  );
-}
-
 export async function chat(ctx: { userId: string; timezone: string }, message: string, planId?: string) {
   const provider = aiProvider();
   const aiCtx = await buildAiContext(pool, ctx.userId, ctx.timezone, planId ? { planId } : {});

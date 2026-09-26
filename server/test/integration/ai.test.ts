@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, importSampleJson, newUser, pool, testApp, shareAllWithAi } from '../helpers.js';
 import { setAiProvider } from '../../src/ai/index.js';
 import { AiUnavailableError, type AiProvider, type AiRequest, type AiResult } from '../../src/ai/provider.js';
 
@@ -44,6 +44,7 @@ describe('ichki AI', () => {
   it('AI taklifi darhol qo‘llanmaydi, ko‘rib chiqishga tushadi', async () => {
     const a = await testApp();
     const u = await newUser();
+    await shareAllWithAi(u);
     const { planId, planVersionId } = await importSampleJson(u);
     setAiProvider(fakeProvider(() => ({
       json: {

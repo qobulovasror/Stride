@@ -38,7 +38,7 @@ async function main() {
   const hidden = (n: string) => new RegExp(`name="${n}" value="([^"]*)"`).exec(html)?.[1] ?? '';
   const form = new URLSearchParams({
     client_id, redirect_uri: 'http://127.0.0.1:9999/cb', code_challenge: challenge,
-    exp: hidden('exp'), sig: hidden('sig'), email: email!, password: password!, decision: 'allow',
+    resource: hidden('resource'), exp: hidden('exp'), sig: hidden('sig'), email: email!, password: password!, decision: 'allow',
   });
   for (const s of SCOPES) form.append('scope', s);
 

@@ -25,16 +25,16 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Mezon | Holat |
 |---|---|---|---|
-| 2.1 | AI muallifli `add_action`/`update` da `whyIsAiGuess` majburan `true` | API3, G11 | ⬜ |
-| 2.2 | `evidenceClaimIds` foydalanuvchiga tegishliligi tekshirilsin; `settings-routes` join'ga `user_id` | API1/API3 | ⬜ |
-| 2.3 | Ma'naviy yuklama qoidasini `remove+add` va `set_schedule` orqali aylanib o'tish yopilsin | Domen qoidasi | ⬜ |
-| 2.4 | `wrapUntrusted` teglarni ekranlasin | LLM01 | ⬜ |
-| 2.5 | Importdan kelgan faktlar `user_confirmed` emas, `imported` bo'lib, promptda ishonchsiz blokda | LLM01 | ⬜ |
-| 2.6 | AI xarajat chegarasi: kunlik token budjeti (foydalanuvchi + global), import hajmi chegarasi, SDK timeout/retry | LLM10 | ⬜ |
-| 2.7 | MCP: RFC 8707 `resource` parametri va audience tekshiruvi; `Origin` tekshiruvi; ichki xato matni tashqariga chiqmasin | MCP spec 2025-06-18 | ⬜ |
-| 2.8 | MCP tokeni: qisqa access (1 soat) + refresh token rotatsiyasi | OAuth 2.1 §4.3, RFC 9700 | ⬜ |
-| 2.9 | MCP vositalari ham ma'lumot ulashish ruxsatlariga bo'ysunadi (sog'liq/ma'naviy) | LLM02, GDPR 9 | ⬜ |
-| 2.10 | `/occurrences/:id/rest` bajarilgan qaydni bosib ketmasin; `PUT /consents` faqat ma'lum doiralar | API3 | ⬜ |
+| 2.1 | AI muallifli `add_action`/`update` da `whyIsAiGuess` majburan `true` | API3, G11 | ✅ |
+| 2.2 | `evidenceClaimIds` foydalanuvchiga tegishliligi tekshirilsin; `settings-routes` join'ga `user_id` | API1/API3 | ✅ |
+| 2.3 | Ma'naviy yuklama qoidasini `remove+add` va `set_schedule` orqali aylanib o'tish yopilsin | Domen qoidasi | ✅ |
+| 2.4 | `wrapUntrusted` teglarni ekranlasin | LLM01 | ✅ |
+| 2.5 | Importdan kelgan faktlar `user_confirmed` emas, `imported` bo'lib, promptda ishonchsiz blokda | LLM01 | ✅ |
+| 2.6 | AI xarajat chegarasi: kunlik token budjeti (foydalanuvchi + global), import hajmi chegarasi, SDK timeout/retry | LLM10 | ✅ |
+| 2.7 | MCP: RFC 8707 `resource` parametri va audience tekshiruvi; `Origin` tekshiruvi; ichki xato matni tashqariga chiqmasin | MCP spec 2025-06-18 | ✅ |
+| 2.8 | MCP tokeni: qisqa access (1 soat) + refresh token rotatsiyasi | OAuth 2.1 §4.3, RFC 9700 | ✅ |
+| 2.9 | MCP vositalari ham ma'lumot ulashish ruxsatlariga bo'ysunadi (sog'liq/ma'naviy) | LLM02, GDPR 9 | ✅ |
+| 2.10 | `/occurrences/:id/rest` bajarilgan qaydni bosib ketmasin; `PUT /consents` faqat ma'lum doiralar | API3 | ✅ |
 
 ## P3. Server operatsion tayyorligi va unumdorlik
 
