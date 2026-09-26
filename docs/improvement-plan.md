@@ -98,10 +98,10 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Mezon | Holat |
 |---|---|---|---|
-| 8.1 | Taklifda operatsiyalarni alohida tanlab qabul qilish | Amershi G9 | ⬜ |
-| 8.2 | Rejadagi miqdor diff'i o'qiladigan matnda | G11 | ⬜ |
-| 8.3 | Amal tafsilotida dalil kuchi (`source_backed`/`planning_decision`/`unverified`) | MARS info quality | ⬜ |
-| 8.4 | Chat javobiga foydali/foydasiz baho | Amershi G15 | ⬜ |
+| 8.1 | Taklifda operatsiyalarni alohida tanlab qabul qilish | Amershi G9 | ✅ |
+| 8.2 | Rejadagi miqdor diff'i o'qiladigan matnda | G11 | ✅ |
+| 8.3 | Amal tafsilotida dalil kuchi (`source_backed`/`planning_decision`/`unverified`) | MARS info quality | ✅ |
+| 8.4 | Chat javobiga foydali/foydasiz baho | Amershi G15 | ✅ |
 
 ## P9. Namoz vaqtlari
 

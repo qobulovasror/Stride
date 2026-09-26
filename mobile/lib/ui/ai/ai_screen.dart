@@ -19,7 +19,7 @@ class AiScreen extends ConsumerStatefulWidget {
 class _AiScreenState extends ConsumerState<AiScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  final List<({String role, String text, String? proposalId, bool pending})> _messages = [];
+  final List<({String role, String text, String? proposalId, bool pending, String? id, int? feedback})> _messages = [];
   bool _sending = false;
   String? _error;
   bool _loaded = false;
@@ -61,6 +61,8 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                 text: '${m['content']}',
                 proposalId: m['proposal_id'] as String?,
                 pending: false,
+                id: m['id'] as String?,
+                feedback: m['feedback'] as int?,
               )));
         _loaded = true;
       });
@@ -73,7 +75,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() {
-      _messages.add((role: 'user', text: text, proposalId: null, pending: false));
+      _messages.add((role: 'user', text: text, proposalId: null, pending: false, id: null, feedback: null));
       _sending = true;
       _error = null;
     });
@@ -83,19 +85,24 @@ class _AiScreenState extends ConsumerState<AiScreen> {
       final proposal = res['proposal'] as Map?;
       setState(() {
         _withheld = ((res['withheldFromAi'] as List?) ?? const []).map((e) => '$e').toList();
-        _messages.add((
-          role: 'assistant',
-          text: '${res['reply']}',
-          proposalId: proposal?['id'] as String?,
-          pending: false,
-        ));
+        // Shoshilinch holatda javob va ogohlantirish bir xil — faqat ogohlantirish ko'rsatiladi.
+        if (res['provider'] != 'safety') {
+          _messages.add((
+            role: 'assistant',
+            text: '${res['reply']}',
+            proposalId: proposal?['id'] as String?,
+            pending: false,
+            id: res['messageId'] as String?,
+            feedback: null,
+          ));
+        }
         // Xavf signali (og'riq, jarohat, ovqatlanish): tibbiy yo'naltirish alohida, ajralib turadi.
         final safety = res['safety'] as Map?;
         if (safety != null) {
-          _messages.add((role: 'safety', text: '${safety['message']}', proposalId: null, pending: false));
+          _messages.add((role: 'safety', text: '${safety['message']}', proposalId: null, pending: false, id: null, feedback: null));
         }
         if (res['proposalError'] != null) {
-          _messages.add((role: 'assistant', text: '${res['proposalError']}', proposalId: null, pending: false));
+          _messages.add((role: 'assistant', text: '${res['proposalError']}', proposalId: null, pending: false, id: null, feedback: null));
         }
       });
       ref.invalidate(pendingProposalsProvider);
@@ -112,6 +119,32 @@ class _AiScreenState extends ConsumerState<AiScreen> {
     } finally {
       if (mounted) setState(() => _sending = false);
       _scrollToEnd();
+    }
+  }
+
+  /// Amershi G15: javob foydali bo'ldimi — bir bosishda, qayta bosish bahoni olib tashlaydi.
+  final _rating = <String>{};
+
+  Future<void> _rate(int index, bool helpful) async {
+    final m = _messages[index];
+    final id = m.id;
+    if (id == null || _rating.contains(id)) return; // so'rov davomida qayta bosish e'tiborsiz
+    final next = m.feedback == (helpful ? 1 : -1) ? null : (helpful ? 1 : -1);
+    void put(int? fb) {
+      // Indeks emas, ID bo'yicha: tarix qayta yuklangan bo'lsa ham to'g'ri xabar yangilanadi.
+      final i = _messages.indexWhere((x) => x.id == id);
+      if (i < 0) return;
+      final x = _messages[i];
+      _messages[i] = (role: x.role, text: x.text, proposalId: x.proposalId, pending: x.pending, id: x.id, feedback: fb);
+    }
+    _rating.add(id);
+    setState(() => put(next));
+    try {
+      await ref.read(repositoryProvider).rateMessage(id, next == null ? null : next == 1);
+    } on ApiException {
+      if (mounted) setState(() => put(m.feedback));
+    } finally {
+      _rating.remove(id);
     }
   }
 
@@ -220,7 +253,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                         controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.md),
                         itemCount: _messages.length,
-                        itemBuilder: (context, i) => _Bubble(message: _messages[i]),
+                        itemBuilder: (context, i) => _Bubble(message: _messages[i], onRate: (h) => _rate(i, h)),
                       ),
           ),
           if (_error != null)
@@ -266,8 +299,9 @@ class _AiScreenState extends ConsumerState<AiScreen> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message});
-  final ({String role, String text, String? proposalId, bool pending}) message;
+  const _Bubble({required this.message, required this.onRate});
+  final ValueChanged<bool> onRate;
+  final ({String role, String text, String? proposalId, bool pending, String? id, int? feedback}) message;
 
   @override
   Widget build(BuildContext context) {
@@ -308,6 +342,23 @@ class _Bubble extends StatelessWidget {
             ),
             child: Text(message.text, style: Theme.of(context).textTheme.bodyLarge),
           ),
+          if (!isUser && message.id != null)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: 'Foydali',
+                isSelected: message.feedback == 1,
+                icon: const Icon(Icons.thumb_up_outlined, size: 18),
+                selectedIcon: const Icon(Icons.thumb_up, size: 18),
+                onPressed: () => onRate(true),
+              ),
+              IconButton(
+                tooltip: 'Foydasiz',
+                isSelected: message.feedback == -1,
+                icon: const Icon(Icons.thumb_down_outlined, size: 18),
+                selectedIcon: const Icon(Icons.thumb_down, size: 18),
+                onPressed: () => onRate(false),
+              ),
+            ]),
           if (message.proposalId != null)
             Padding(
               padding: const EdgeInsets.only(top: Space.xs),

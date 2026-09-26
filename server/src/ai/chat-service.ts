@@ -12,7 +12,7 @@ import { loadOccurrenceRecords } from '../db/stats-repo.js';
 import { addDays, weekStart, todayIn, type IsoDate } from '../domain/dates.js';
 import { config } from '../lib/config.js';
 import { recordAiTokens, reserveAiRequest } from './quota.js';
-import { err } from '../domain/errors.js';
+import { DomainError, err } from '../domain/errors.js';
 import { detectSafety } from '../domain/safety.js';
 
 export async function chat(ctx: { userId: string; timezone: string }, message: string, planId?: string) {
@@ -33,13 +33,18 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
   );
 
   // Shoshilinch belgi: modelga yuborilmaydi va AI kvotasi sarflanmaydi — faqat aniq yo'naltirish.
+  /** Javob saqlanadi va uning ID si qaytadi — foydalanuvchi keyin baho bera oladi (Amershi G15). */
+  const saveReply = async (content: string, meta: unknown, proposalId: string | null = null) =>
+    (await pool.query(
+      `insert into chat_messages (user_id, role, content, proposal_id, meta, context_scopes)
+       values ($1,'assistant',$2,$3,$4,$5) returning id`,
+      [ctx.userId, content, proposalId, JSON.stringify(meta), messageScopes(aiCtx.consents)],
+    )).rows[0].id as string;
+
   const safety = detectSafety(message);
   if (safety?.flag === 'urgent') {
-    await pool.query(
-      'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
-      [ctx.userId, 'assistant', safety.message, JSON.stringify({ safety: safety.flag }), messageScopes(aiCtx.consents)],
-    );
-    return { reply: safety.message, proposal: null, safety, provider: 'safety', model: 'rules', withheldFromAi: aiCtx.withheld };
+    const messageId = await saveReply(safety.message, { safety: safety.flag });
+    return { messageId, reply: safety.message, proposal: null, safety, provider: 'safety', model: 'rules', withheldFromAi: aiCtx.withheld };
   }
 
   const messages = [
@@ -67,12 +72,9 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
   const out = parsed.data;
   // Xavfli signal bo'lsa AI taklifi rejaga umuman tushmaydi (model qoidani buzgan bo'lsa ham).
   if (safety && out.proposal) {
-    await pool.query(
-      'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
-      [ctx.userId, 'assistant', out.reply, JSON.stringify({ proposalRejected: 'safety', flag: safety.flag }), messageScopes(aiCtx.consents)],
-    );
+    const messageId = await saveReply(out.reply, { proposalRejected: 'safety', flag: safety.flag });
     return {
-      reply: out.reply, proposal: null, safety, provider: res.provider, model: res.model,
+      messageId, reply: out.reply, proposal: null, safety, provider: res.provider, model: res.model,
       proposalError: 'Xavfsizlik sababli reja o‘zgarishi taklif qilinmadi.', withheldFromAi: aiCtx.withheld,
     };
   }
@@ -82,33 +84,39 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
     const ops = planOps.safeParse(out.proposal.ops);
     if (!ops.success) {
       // Domen qoidasiga mos kelmagan taklif rejaga yozilmaydi.
-      await pool.query(
-        'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
-        [ctx.userId, 'assistant', out.reply,
-         JSON.stringify({ proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) }), messageScopes(aiCtx.consents)],
-      );
-      return { reply: out.reply, proposal: null, proposalError: 'AI taklifi tekshiruvdan o‘tmadi va qo‘llanmadi.', provider: res.provider, model: res.model };
+      const messageId = await saveReply(out.reply, { proposalRejected: 'schema', issues: ops.error.issues.slice(0, 5) });
+      return { messageId, reply: out.reply, proposal: null, proposalError: 'AI taklifi tekshiruvdan o‘tmadi va qo‘llanmadi.', provider: res.provider, model: res.model };
     }
     const capacity = await dailyCapacity(pool, ctx.userId);
-    const created = await createProposal(pool, { userId: ctx.userId, timezone: ctx.timezone, origin: 'ai_chat', dailyCapacityMin: capacity }, {
+    let created;
+    try {
+      created = await createProposal(pool, { userId: ctx.userId, timezone: ctx.timezone, origin: 'ai_chat', dailyCapacityMin: capacity }, {
       planId: aiCtx.planId, baseVersionId: aiCtx.snapshot.versionId,
       title: out.proposal.title, summary: out.proposal.summary,
       rationale: out.proposal.rationale ?? undefined, assumptions: out.proposal.assumptions,
       evidenceClaimIds: [], sourceIds: [], scope: out.proposal.scope,
       effectiveFrom: out.proposal.effectiveFrom ?? undefined,
       ops: ops.data, unverifiedClaims: out.proposal.unverifiedClaims,
-    });
+      });
+    } catch (e) {
+      // Domen qoidasi (yuklama chegarasi, qulf, ma'naviy soha) taklifni rad etdi: javob yo'qolmaydi,
+      // sababi foydalanuvchiga aniq ko'rsatiladi (Amershi G2, G11).
+      if (!(e instanceof DomainError)) throw e;
+      const proposalError = `AI taklifi qoidaga mos kelmadi va qo‘llanmadi: ${e.message}`;
+      // Sabab tarixda ham qoladi (qayta ochilganda yo'qolmaydi).
+      const messageId = await saveReply(`${out.reply}\n\n⚠ ${proposalError}`, { proposalRejected: 'domain', reason: e.message });
+      return {
+        messageId, reply: out.reply, proposal: null, safety, provider: res.provider, model: res.model,
+        proposalError, withheldFromAi: aiCtx.withheld,
+      };
+    }
     proposal = { id: created.id, status: created.status, warnings: created.warnings, diff: created.diff };
   }
 
-  await pool.query(
-    'insert into chat_messages (user_id, role, content, proposal_id, meta, context_scopes) values ($1,$2,$3,$4,$5,$6)',
-    [ctx.userId, 'assistant', out.reply, proposal?.id ?? null,
-     JSON.stringify({ provider: res.provider, model: res.model }), messageScopes(aiCtx.consents)],
-  );
+  const messageId = await saveReply(out.reply, { provider: res.provider, model: res.model }, proposal?.id ?? null);
 
   return {
-    reply: out.reply, proposal, safety, provider: res.provider, model: res.model,
+    messageId, reply: out.reply, proposal, safety, provider: res.provider, model: res.model,
     // Ruxsat berilmagani uchun nimalar yuborilmagani foydalanuvchiga ochiq ko'rsatiladi.
     withheldFromAi: aiCtx.withheld,
   };

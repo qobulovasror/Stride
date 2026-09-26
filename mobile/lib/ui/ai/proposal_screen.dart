@@ -24,6 +24,9 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
   String? _error;
   bool _busy = false;
 
+  /// Qaysi operatsiyalar qabul qilinadi (Amershi G9: hammasini emas, keraklisini).
+  Set<int>? _selected;
+
   @override
   void initState() {
     super.initState();
@@ -36,6 +39,7 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
       setState(() {
         _data = d;
         _error = null;
+        _selected ??= {for (var i = 0; i < (d['opSummaries'] as List? ?? const []).length; i++) i};
       });
     } on ApiException catch (e) {
       setState(() => _error = e.isOffline ? '${S.offline}. Taklifni ko‘rish uchun tarmoq kerak.' : e.message);
@@ -45,11 +49,14 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
   Future<void> _decide(bool accept, {String? reason, String? persistence}) async {
     setState(() => _busy = true);
     try {
+      final total = (_data?['opSummaries'] as List? ?? const []).length;
+      final chosen = _selected;
       await ref.read(repositoryProvider).decideProposal(
             widget.proposalId,
             accept: accept,
             declineReason: reason,
             declinePersistence: persistence,
+            selectedOps: accept && chosen != null && chosen.length < total ? (chosen.toList()..sort()) : null,
           );
       if (!mounted) return;
       ref.invalidate(pendingProposalsProvider);
@@ -63,8 +70,10 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
         SnackBar(content: Text(accept ? 'Yangi reja versiyasi yaratildi' : 'Reja o‘zgarmadi')),
       );
     } on ApiException catch (e) {
-      setState(() => _error = e.isStale ? S.staleProposal : e.message);
+      final msg = e.isStale ? S.staleProposal : e.message;
       await _load();
+      // Qayta yuklash xabarni o'chirmasin: foydalanuvchi nega o'tmaganini ko'rishi kerak.
+      if (mounted) setState(() => _error = msg);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -128,6 +137,19 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
             Text('${p['summary']}', style: t.bodyLarge),
           ]),
         ),
+        if (_data!['canAccept'] == true && (_data!['opSummaries'] as List? ?? const []).length > 1) ...[
+          const SizedBox(height: Space.lg),
+          const SectionTitle('Qaysi o‘zgarishlarni qabul qilasiz?'),
+          for (final (i, label) in (_data!['opSummaries'] as List).map((e) => '$e').indexed)
+            CheckboxListTile(
+              value: _selected?.contains(i) ?? true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(label),
+              onChanged: (v) => setState(() => v == true ? _selected!.add(i) : _selected!.remove(i)),
+            ),
+          Text('Oldin/keyin farqi quyida butun taklif uchun ko‘rsatilgan.', style: t.bodyMedium),
+        ],
         const SizedBox(height: Space.lg),
         const SectionTitle('${S.before} / ${S.after}'),
         if (diff == null)
@@ -209,13 +231,18 @@ class _ProposalScreenState extends ConsumerState<ProposalScreen> {
           const SizedBox(width: Space.sm),
           Expanded(
             child: FilledButton(
-              onPressed: _busy || !canAccept ? null : () => _decide(true),
-              child: const Text(S.accept),
+              onPressed: _busy || !canAccept || (_selected?.isEmpty ?? false) ? null : () => _decide(true),
+              child: Text(_isPartial ? 'Tanlanganini qabul qilish' : S.accept),
             ),
           ),
         ]),
       ),
     );
+  }
+
+  bool get _isPartial {
+    final total = (_data?['opSummaries'] as List? ?? const []).length;
+    return _selected != null && total > 1 && _selected!.length < total;
   }
 
   static String _originLabel(Map<String, dynamic> p) => switch ('${p['origin']}') {
@@ -292,11 +319,7 @@ class _DiffView extends StatelessWidget {
         _ => f,
       };
 
-  static String _fmt(dynamic v) {
-    if (v == null) return '—';
-    if (v is Map || v is List) return v.toString();
-    return '$v';
-  }
+  static String _fmt(dynamic v) => formatPlanValue(v);
 }
 
 class _RejectSheet extends StatefulWidget {
@@ -352,4 +375,40 @@ class _RejectSheetState extends State<_RejectSheet> {
       ]),
     );
   }
+}
+
+const _days = ['', 'Du', 'Se', 'Chor', 'Pay', 'Ju', 'Sha', 'Ya'];
+
+/// Rejadagi miqdor va jadval inson o'qiydigan ko'rinishda (xom JSON emas).
+String formatPlanValue(dynamic v) {
+  if (v == null) return '—';
+  if (v is Map) {
+    final m = Map<String, dynamic>.from(v);
+    if (m['kind'] != null) {
+      final days = switch (m['kind']) {
+        'daily' => 'Har kuni',
+        'weekly' => (m['days'] as List).map((d) => _days[d as int]).join(', '),
+        'interval' => 'Har ${m['everyDays']} kunda',
+        'once' => '${m['on']}',
+        _ => '${m['kind']}',
+      };
+      return m['time'] == null ? days : '$days · ${m['time']}';
+    }
+    final parts = <String>[
+      for (final e in (m['exercises'] as List? ?? const []).cast<Map>())
+        [
+          e['name'],
+          if (e['sets'] != null && e['reps'] != null) '${e['sets']}×${e['reps']}',
+          if (e['weightKg'] != null) '${e['weightKg']} kg',
+        ].join(' '),
+      for (final e in (m['meals'] as List? ?? const []).cast<Map>())
+        '${e['name']}${e['portion'] != null ? ' ${e['portion']} ${e['unit'] ?? ''}'.trimRight() : ''}',
+      if (m['sleep'] is Map) 'Uyqu ${(m['sleep'] as Map)['targetHours'] ?? ''} soat'.trim(),
+      if (m['count'] != null) '${m['count']} marta',
+      if (m['minutes'] != null) '${m['minutes']} daqiqa',
+    ];
+    return parts.isEmpty ? '—' : parts.join('; ');
+  }
+  if (v is List) return v.isEmpty ? '—' : v.map(formatPlanValue).join('; ');
+  return '$v';
 }

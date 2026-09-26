@@ -137,7 +137,11 @@ class _ActionDetailScreenState extends ConsumerState<ActionDetailScreen> {
               child: DisclosureTile(
                 title: S.sourceLabel,
                 icon: Icons.link_outlined,
-                child: _OriginSection(originId: o.originId, actionKey: o.actionStableKey),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _OriginSection(originId: o.originId, actionKey: o.actionStableKey),
+                  const SizedBox(height: Space.md),
+                  _EvidenceSection(occurrenceId: o.id),
+                ]),
               ),
             ),
 
@@ -177,6 +181,64 @@ class _InfoBox extends StatelessWidget {
           Text(text, style: Theme.of(context).textTheme.bodyLarge),
         ]),
       );
+}
+
+/// Dalil kuchi ochiq ko'rsatiladi: manbali da'vo, rejalash qarori va tasdiqlanmagan fikr farqlanadi.
+class _EvidenceSection extends ConsumerStatefulWidget {
+  const _EvidenceSection({required this.occurrenceId});
+  final String occurrenceId;
+
+  @override
+  ConsumerState<_EvidenceSection> createState() => _EvidenceSectionState();
+}
+
+class _EvidenceSectionState extends ConsumerState<_EvidenceSection> {
+  // Bir marta so'raladi: har qayta chizishda yangi tarmoq so'rovi bo'lmasin.
+  late final Future<List<Map<String, dynamic>>> _future = ref.read(repositoryProvider).evidence(widget.occurrenceId);
+
+  static (String, IconData) _strength(String s) => switch (s) {
+        'source_backed' => ('Manba bilan tasdiqlangan', Icons.verified_outlined),
+        'planning_decision' => ('Rejalash qarori (manba emas)', Icons.edit_note_outlined),
+        _ => ('Tasdiqlanmagan', Icons.help_outline),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _future,
+      builder: (context, snap) {
+        final claims = snap.data ?? const [];
+        if (snap.connectionState != ConnectionState.done || claims.isEmpty) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Dalillar', style: t.labelLarge),
+          const SizedBox(height: Space.xs),
+          for (final c in claims)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(_strength('${c['strength']}').$2, size: 18, color: context.c.textSecondary),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${c['claim_text']}', style: t.bodyLarge),
+                    Text(
+                      [
+                        _strength('${c['strength']}').$1,
+                        if (c['source_title'] != null) '${c['source_title']}',
+                        if (c['source_status'] == 'outdated') 'manba eskirgan',
+                        if (c['checked_on'] != null) 'tekshirilgan: ${'${c['checked_on']}'.substring(0, 10)}',
+                      ].join(' · '),
+                      style: t.bodyMedium,
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
+        ]);
+      },
+    );
+  }
 }
 
 class _OriginSection extends ConsumerWidget {

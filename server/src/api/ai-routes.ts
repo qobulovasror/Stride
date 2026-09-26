@@ -19,10 +19,23 @@ export async function aiRoutes(app: FastifyInstance) {
     return chat({ userId: p.userId, timezone: p.timezone }, body.message, body.planId);
   });
 
+  app.post('/v1/ai/messages/:id/feedback', async (req) => {
+    const p = principal(req);
+    const { id } = z.object({ id: z.uuid() }).parse(req.params);
+    const body = z.object({ helpful: z.boolean().nullable() }).parse(req.body);
+    const r = await pool.query(
+      `update chat_messages set feedback=$3, feedback_at=now()
+        where id=$1 and user_id=$2 and role='assistant' returning id`,
+      [id, p.userId, body.helpful === null ? null : body.helpful ? 1 : -1],
+    );
+    if (!r.rowCount) throw err.notFound('Xabar');
+    return { ok: true };
+  });
+
   app.get('/v1/ai/messages', async (req) => {
     const p = principal(req);
     const r = await pool.query(
-      `select id, role, content, proposal_id, meta, created_at from chat_messages
+      `select id, role, content, proposal_id, meta, feedback, created_at from chat_messages
         where user_id=$1 order by created_at desc limit 60`, [p.userId],
     );
     return { messages: r.rows.reverse() };

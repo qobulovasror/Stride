@@ -34,7 +34,7 @@ export interface ProposalContext {
   dailyCapacityMin?: number;
 }
 
-const AUTHOR_BY_ORIGIN: Record<ProposalContext['origin'], OpAuthor> = {
+export const AUTHOR_BY_ORIGIN: Record<ProposalContext['origin'], OpAuthor> = {
   ai_chat: 'ai_chat', mcp: 'ai_mcp', import: 'import', user: 'user',
 };
 
@@ -122,6 +122,8 @@ export interface DecisionInput {
   decision: 'accept' | 'reject';
   /** Foydalanuvchi taklifni tahrirlab qabul qilsa, shu operatsiyalar ishlatiladi. */
   editedOps?: PlanOp[];
+  /** Taklifning faqat shu indeksdagi operatsiyalari (Amershi G9: qisman qabul). */
+  selectedOps?: number[];
   declineReason?: string;
   declinePersistence?: 'once' | 'never_again';
   effectiveFrom?: IsoDate;
@@ -175,7 +177,10 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
 
     const before = await loadSnapshot(c, prop.plan_id, prop.base_version_id);
     // Bazadagi operatsiyalar ham qayta validatsiyadan o'tadi.
-    const ops = planOps.parse(input.editedOps ?? prop.ops);
+    const all = planOps.parse(input.editedOps ?? prop.ops);
+    if (input.selectedOps && input.selectedOps.some((i) => i >= all.length)) throw err.invalid('Tanlangan operatsiya yo‘q');
+    const ops = input.selectedOps ? all.filter((_, i) => input.selectedOps!.includes(i)) : all;
+    // Tanlash tahrir emas: muallif AI bo'lib qoladi, shuning uchun uning cheklovlari saqlanadi.
     const author: OpAuthor = input.editedOps ? 'user' : AUTHOR_BY_ORIGIN[prop.origin as ProposalContext['origin']];
     const capacity = await dailyCapacity(c, ctx.userId);
     const { snapshot: after, warnings } = applyOps(before, ops, { author, dailyCapacityMin: capacity });
@@ -204,9 +209,9 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
       }
       await c.query(
         `update change_proposals
-            set status='accepted', decided_at=now(), applied_as='occurrence_override'
+            set status='accepted', decided_at=now(), applied_as='occurrence_override', accepted_ops=$2
           where id=$1 and status='pending'`,
-        [prop.id],
+        [prop.id, input.selectedOps ?? null],
       );
       await audit(c, ctx.userId, ctx.actor, 'proposal.accept.today', 'scheduled_occurrence', prop.id,
         { date: effectiveFrom, actions: [...overrides.keys()], applied });
@@ -248,14 +253,15 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
 
     await c.query(
       `update change_proposals set status='accepted', decided_at=now(), resulting_version_id=$2,
-              applied_as='plan_version' where id=$1 and status='pending'`,
-      [prop.id, versionId],
+              applied_as='plan_version', accepted_ops=$3 where id=$1 and status='pending'`,
+      [prop.id, versionId, input.selectedOps ?? null],
     );
     const regen = await regenerateOccurrences(c, {
       userId: ctx.userId, planId: prop.plan_id, versionId, snapshot: { ...after, versionId },
       effectiveFrom: versionEffectiveFrom,
     });
-    await audit(c, ctx.userId, ctx.actor, 'proposal.accept', 'plan_version', versionId, { proposalId: prop.id, regen });
+    await audit(c, ctx.userId, ctx.actor, 'proposal.accept', 'plan_version', versionId,
+      { proposalId: prop.id, regen, selectedOps: input.selectedOps ?? 'all' });
     return {
       status: 'accepted' as const, planId: prop.plan_id as string, proposalId: prop.id as string,
       planVersionId: versionId, appliedAs: 'plan_version' as const, effectiveFrom, warnings, regen,

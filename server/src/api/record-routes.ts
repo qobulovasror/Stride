@@ -133,6 +133,24 @@ export async function recordRoutes(app: FastifyInstance) {
     return { occurrence: r.rows[0] };
   });
 
+  /** Amal dalillari va ularning kuchi (manba bilan / rejalash qarori / tasdiqlanmagan). */
+  app.get('/v1/occurrences/:id/evidence', async (req) => {
+    const p = principal(req);
+    const { id } = z.object({ id: z.uuid() }).parse(req.params);
+    const r = await pool.query(
+      `select e.id, e.claim_text, e.strength, s.title as source_title, s.url as source_url,
+              s.status as source_status, s.checked_on
+         from scheduled_occurrences o
+         join action_definitions a on a.plan_version_id = o.plan_version_id and a.stable_key = o.action_stable_key
+         join evidence_claims e on e.id = any(a.evidence_claim_ids) and e.user_id = o.user_id
+         left join sources s on s.id = e.source_id and s.user_id = o.user_id
+        where o.id=$1 and o.user_id=$2
+        order by case e.strength when 'source_backed' then 0 when 'planning_decision' then 1 else 2 end`,
+      [id, p.userId],
+    );
+    return { claims: r.rows };
+  });
+
   app.post('/v1/occurrences/:id/rest', async (req) => {
     const p = principal(req);
     const { id } = z.object({ id: z.uuid() }).parse(req.params);

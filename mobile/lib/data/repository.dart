@@ -288,12 +288,22 @@ class Repository {
     required bool accept,
     String? declineReason,
     String? declinePersistence,
+    List<int>? selectedOps,
   }) =>
       api.post('/v1/proposals/$id/decide', {
         'decision': accept ? 'accept' : 'reject',
         'declineReason': ?declineReason,
         'declinePersistence': ?declinePersistence,
+        'selectedOps': ?selectedOps,
       });
+
+  Future<void> rateMessage(String id, bool? helpful) =>
+      api.post('/v1/ai/messages/$id/feedback', {'helpful': helpful});
+
+  Future<List<Map<String, dynamic>>> evidence(String occurrenceId) async =>
+      ((await api.getJson('/v1/occurrences/$occurrenceId/evidence'))['claims'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
 
   Future<Map<String, dynamic>> editPlan(String planId, List<Map<String, dynamic>> ops, String reason) =>
       api.post('/v1/plans/$planId/edit', {'ops': ops, 'reason': reason});

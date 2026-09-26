@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { authHook, principal } from './util.js';
-import { decideProposal } from '../domain/proposal-service.js';
+import { AUTHOR_BY_ORIGIN, decideProposal } from '../domain/proposal-service.js';
+import { describeOp } from '../domain/op-summary.js';
 import { diffSnapshots, loadSnapshot } from '../db/plan-repo.js';
 import { applyOps, planOps, type PlanOp } from '../domain/plan-ops.js';
 import { isoDate } from '../domain/types.js';
@@ -42,10 +43,12 @@ export async function proposalRoutes(app: FastifyInstance) {
     const currentVersionId = plan.rows[0]?.current_version_id as string;
     const isStale = currentVersionId !== prop.base_version_id;
 
-    let diff = null, warnings: unknown[] = [], applyError: string | null = null;
+    let diff = null, warnings: unknown[] = [], applyError: string | null = null, opSummaries: string[] = [];
     try {
       const before = await loadSnapshot(pool, prop.plan_id, isStale ? currentVersionId : prop.base_version_id);
-      const res = applyOps(before, prop.ops as PlanOp[], { author: 'ai_chat' });
+      opSummaries = (prop.ops as PlanOp[]).map((o) => describeOp(o, before, prop.ops as PlanOp[]));
+      // Oldindan ko'rish ham qabul qilishdagi muallif qoidalari bilan (AI / foydalanuvchi).
+      const res = applyOps(before, prop.ops as PlanOp[], { author: AUTHOR_BY_ORIGIN[prop.origin as keyof typeof AUTHOR_BY_ORIGIN] ?? 'ai_chat' });
       diff = diffSnapshots(before, res.snapshot);
       warnings = res.warnings;
     } catch (e) {
@@ -53,7 +56,7 @@ export async function proposalRoutes(app: FastifyInstance) {
     }
     return {
       proposal: { ...prop, status: isStale && prop.status === 'pending' ? 'stale' : prop.status },
-      isStale, currentVersionId, diff, warnings, applyError,
+      isStale, currentVersionId, diff, warnings, applyError, opSummaries,
       /** Eskirgan taklif joriy reja ustiga bosib yozilmaydi. */
       canAccept: !isStale && prop.status === 'pending' && !applyError,
     };
@@ -65,10 +68,12 @@ export async function proposalRoutes(app: FastifyInstance) {
     const body = z.object({
       decision: z.enum(['accept', 'reject']),
       editedOps: planOps.optional(),
+      /** Faqat tanlangan operatsiyalar (indekslar) qabul qilinadi; muallif AI bo'lib qoladi — qoidalar amal qiladi. */
+      selectedOps: z.array(z.number().int().min(0).max(99)).min(1).max(100).optional(),
       declineReason: z.string().max(500).optional(),
       declinePersistence: z.enum(['once', 'never_again']).optional(),
       effectiveFrom: isoDate.optional(),
-    }).parse(req.body);
+    }).refine((b) => !(b.editedOps && b.selectedOps), 'editedOps va selectedOps birga yuborilmaydi').parse(req.body);
     return decideProposal({ userId: p.userId, timezone: p.timezone, actor: 'user' }, { proposalId: id, ...body });
   });
 
