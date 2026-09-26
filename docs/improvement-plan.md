@@ -142,7 +142,7 @@ Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → ko
 
 | # | Ish | Holat |
 |---|---|---|
-| 12.1 | Qurilmaning IANA mintaqasi ro'yxat/kirishda yuboriladi; o'zgarsa `PATCH /v1/me` | ⬜ |
+| 12.1 | Qurilmaning IANA mintaqasi ro'yxat/kirishda yuboriladi; o'zgarsa `PATCH /v1/me` | ✅ |
 
 ## P13. Bildirishnomalar
 

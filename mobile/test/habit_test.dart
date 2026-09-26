@@ -3,6 +3,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stride/data/local_db.dart';
 import 'package:stride/domain/models.dart';
 import 'package:stride/notifications/reminder_plan.dart';
+import 'package:stride/state/device_timezone.dart';
 
 ActionOccurrence _occ(String id, {String? time, String date = '2026-09-28', String? cue}) => ActionOccurrence(
       id: id, planId: 'p', actionStableKey: id, scheduledDate: date, scheduledTime: time,
@@ -58,5 +59,10 @@ void main() {
       expect(await db.minimalChoices(), {'o1': '2026-09-28', 'o2': '2026-09-28'});
       expect(await db.outboxCount(), 0);
     });
+  });
+
+  test('plagin bo‘lmasa (test) mintaqa noma’lum — serverdagisi bosib yozilmaydi', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    expect(await deviceTimezone(), isNull);
   });
 }

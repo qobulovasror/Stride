@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models.dart';
@@ -5,6 +6,7 @@ import '../l10n/strings.dart';
 import '../notifications/reminders.dart';
 import '../state/providers.dart';
 import '../data/api_client.dart';
+import '../state/device_timezone.dart';
 import '../state/reminder_service.dart';
 import 'onboarding/consent_screen.dart';
 import 'today/action_detail_screen.dart';
@@ -46,12 +48,25 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   bool _consentConfirmed = false;
   bool _consentShowing = false;
 
+  /// Qurilma mintaqasi server profilidan farq qilsa (safar, yangi telefon) yangilanadi.
+  Future<void> _syncTimezone(Map<String, dynamic> me) async {
+    final device = await deviceTimezone();
+    if (device != null && me['timezone'] != device) {
+      try {
+        await ref.read(apiClientProvider).patch('/v1/me', {'timezone': device});
+      } on ApiException {
+        // keyingi ochilishda qayta urinadi
+      }
+    }
+  }
+
   /// Rozilik yo'q yoki siyosat yangilangan bo'lsa, ilovadan foydalanishdan oldin so'raladi.
   /// Offline bo'lsa har qaytishda qayta tekshiriladi (server baribir yozuvni qabul qilmaydi).
   Future<void> _checkPrivacyConsent() async {
     if (_consentConfirmed || _consentShowing) return;
     try {
       final me = await ref.read(repositoryProvider).me();
+      unawaited(_syncTimezone(me));
       if (me['privacyConsentRequired'] != true) {
         _consentConfirmed = true;
         return;

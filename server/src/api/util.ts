@@ -24,6 +24,8 @@ export async function authHook(req: FastifyRequest) {
 const CONSENT_FREE = new Set([
   'POST /v1/me/privacy-consent', 'POST /v1/auth/logout', 'POST /v1/auth/logout-others',
   'POST /v1/auth/password', 'DELETE /v1/me', 'PUT /v1/consents',
+  // Vaqt mintaqasi va ism — sog'liq ma'lumoti emas.
+  'PATCH /v1/me',
 ]);
 
 export function principal(req: FastifyRequest): Principal {

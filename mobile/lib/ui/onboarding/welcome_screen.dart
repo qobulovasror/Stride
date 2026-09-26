@@ -11,6 +11,7 @@ import '../shell.dart';
 import '../../l10n/privacy.dart';
 import 'consent_form.dart';
 import 'forgot_password_screen.dart';
+import '../../state/device_timezone.dart';
 
 /// Birinchi ochish: bir jumlada qiymat, namunaviy kun, keyin yo'l tanlash.
 /// To'liq hayot anketasi majburiy emas.
@@ -55,7 +56,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       final res = await api.post(_register ? '/v1/auth/register' : '/v1/auth/login', {
         'email': _email.text.trim(),
         'password': _password.text,
-        'timezone': DateTime.now().timeZoneName == 'UTC' ? 'UTC' : 'Asia/Tashkent',
+        // Aniqlanmasa yuborilmaydi — server standartini qo'yadi, ilova keyin tuzatadi.
+        'timezone': ?await deviceTimezone(),
         if (_register) 'consent': privacyConsentPayload(),
       });
       final n = ref.read(settingsProvider.notifier);
