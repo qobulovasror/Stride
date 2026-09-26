@@ -134,8 +134,27 @@ Server manzili ilova ichida ham o'zgartiriladi: **Bugun → profil belgisi → S
 ```bash
 cd mobile
 flutter build apk --debug      # build/app/outputs/flutter-apk/app-debug.apk
-flutter build apk --release    # imzo konfiguratsiyasi qo'shilgandan keyin
+
+# Release: faqat https server, kod obfuskatsiyasi, imzo kaliti android/key.properties da
+flutter build apk --release \
+  --dart-define=STRIDE_API=https://stride.example.uz \
+  --obfuscate --split-debug-info=build/symbols
 ```
+
+`android/key.properties` (git ga tushmaydi):
+
+```properties
+storeFile=/abs/path/stride-release.jks
+storePassword=...
+keyAlias=stride
+keyPassword=...
+```
+
+Fayl bo'lmasa release build imzolanmaydi (debug kalit bilan tasodifan imzolanmasin).
+
+Xavfsizlik: sessiya tokeni Android Keystore bilan shifrlangan xotirada (`flutter_secure_storage`);
+ilova ma'lumoti Google zaxirasiga tushmaydi (`allowBackup=false`); release build'da server manzili
+faqat `https`. Debug build'da emulator va lokal tarmoq uchun `http` ham ishlaydi.
 
 ## 5. Testlar
 

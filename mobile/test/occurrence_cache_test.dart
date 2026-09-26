@@ -66,7 +66,7 @@ void main() {
       );
 
   Repository repoWith(MockClient client) =>
-      Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+      Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
 
   test('T2 — qisqa interval javobi bugungi sessiyaning tafsilotlarini o‘chirmaydi', () async {
     final today = iso(DateTime.now());

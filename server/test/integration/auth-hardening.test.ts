@@ -158,7 +158,7 @@ describe('Kirish: lockout, timezone, parol', () => {
     const ok = await a.inject({ method: 'POST', url: '/v1/auth/password', headers: auth(u), payload: { currentPassword: 'parol12345', newPassword: 'yangi-parol-1' } });
     expect(ok.statusCode).toBe(200);
     expect((await a.inject({ method: 'GET', url: '/v1/me', headers: auth(u) })).statusCode).toBe(200);
-    expect((await a.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${other}` } })).statusCode).toBe(403);
+    expect((await a.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${other}` } })).statusCode).toBe(401);
     const grant = await pool.query(`select revoked_at from access_grants where user_id=$1 and kind='mcp'`, [u.userId]);
     expect(grant.rows[0].revoked_at).not.toBeNull();
     const login = await a.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: u.email, password: 'yangi-parol-1' } });
@@ -172,7 +172,7 @@ describe('Kirish: lockout, timezone, parol', () => {
     const r = await a.inject({ method: 'POST', url: '/v1/auth/logout-others', headers: auth(u) });
     expect(r.json().revoked).toBe(1);
     expect((await a.inject({ method: 'GET', url: '/v1/me', headers: auth(u) })).statusCode).toBe(200);
-    expect((await a.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${other}` } })).statusCode).toBe(403);
+    expect((await a.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${other}` } })).statusCode).toBe(401);
   });
 
   it('mobil token muddatli', async () => {

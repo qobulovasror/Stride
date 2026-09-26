@@ -88,7 +88,7 @@ void main() {
       return http.Response(jsonEncode({'applied': [], 'duplicates': [], 'conflicts': []}), 200);
     });
     final repo = Repository(
-      api: ApiClient(baseUrl: 'http://test', token: 't', inner: client),
+      api: ApiClient(baseUrl: 'https://test', token: 't', inner: client),
       db: db,
     );
     await db.cacheOccurrences([_occ('occ-1')], forDate: '2026-09-21');
@@ -112,7 +112,7 @@ void main() {
       bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
       return http.Response(jsonEncode({'applied': [], 'duplicates': [], 'conflicts': []}), 200);
     });
-    final repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+    final repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
     await db.enqueue('measurement', {'clientEventId': 'evt-m-1', 'metric': 'weight_kg', 'value': 72.0, 'unit': 'kg', 'recordedAt': '2026-09-21T06:00:00.000Z'});
     await db.enqueue('sleep', {'clientEventId': 'evt-s-1', 'startAt': '2026-09-20T18:00:00.000Z', 'endAt': '2026-09-21T01:00:00.000Z', 'kind': 'main'});
     await repo.flush();
@@ -141,7 +141,7 @@ void main() {
         200,
       );
     });
-    final repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+    final repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
 
     await db.enqueue('completion', {
       'clientEventId': 'evt-gone-0001', 'occurrenceId': 'gone', 'status': 'done',
@@ -198,7 +198,7 @@ void main() {
         200,
       );
     });
-    var repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+    var repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
 
     await db.enqueue('measurement', {
       'clientEventId': 'evt-m-failed01', 'metric': 'weight_kg', 'value': 72.5, 'unit': 'kg',
@@ -215,7 +215,7 @@ void main() {
     // "Ilovani yopib ochish".
     await db.close();
     db = await LocalDb.open(path: path);
-    repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+    repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
 
     final restored = await repo.failedRecords();
     expect(restored, hasLength(2));

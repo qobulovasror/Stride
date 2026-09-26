@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/tokens.dart';
+import 'token_store.dart';
 
 class AppSettings {
   const AppSettings({
@@ -52,11 +53,12 @@ class AppSettings {
 }
 
 class SettingsNotifier extends StateNotifier<AppSettings> {
-  SettingsNotifier(this._prefs, super.initial);
+  SettingsNotifier(this._prefs, super.initial, [TokenStore? tokens]) : _tokens = tokens ?? MemoryTokenStore();
   final SharedPreferences _prefs;
+  final TokenStore _tokens;
 
   static const _kBaseUrl = 'base_url';
-  static const _kToken = 'token';
+  static const _kUserId = 'user_id';
   static const _kPalette = 'palette';
   static const _kThemeMode = 'theme_mode';
   static const _kReduceMotion = 'reduce_motion';
@@ -67,9 +69,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   /// Emulator uchun `10.0.2.2`, haqiqiy telefon uchun kompyuterning LAN IP manzili.
   static const defaultBaseUrl = String.fromEnvironment('STRIDE_API', defaultValue: 'http://10.0.2.2:8787');
 
-  static AppSettings load(SharedPreferences p) => AppSettings(
+  /// Token SharedPreferences dan emas, `TokenStore` dan (main.dart da oldindan o'qiladi).
+  static AppSettings load(SharedPreferences p, {String? token}) => AppSettings(
         baseUrl: p.getString(_kBaseUrl) ?? defaultBaseUrl,
-        token: p.getString(_kToken),
+        token: token,
         palette: StridePalette.values.firstWhere(
           (e) => e.name == p.getString(_kPalette),
           orElse: () => StridePalette.green,
@@ -89,15 +92,22 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     state = state.copyWith(baseUrl: v);
   }
 
+  bool get signedIn => state.signedIn;
+
+  /// Holat darhol (sinxron) yangilanadi: parallel 401 javoblari ikkinchi marta ishlamaydi.
   Future<void> setToken(String? v) async {
     if (v == null) {
-      await _prefs.remove(_kToken);
       state = state.copyWith(clearToken: true);
+      await _tokens.delete();
     } else {
-      await _prefs.setString(_kToken, v);
       state = state.copyWith(token: v);
+      await _tokens.write(v);
     }
   }
+
+  /// Oxirgi kirgan hisob: boshqa hisob bilan kirilsa, oldingisining lokal ma'lumoti aralashmasin.
+  String? get lastUserId => _prefs.getString(_kUserId);
+  Future<void> setLastUserId(String id) => _prefs.setString(_kUserId, id);
 
   Future<void> setPalette(StridePalette v) async {
     await _prefs.setString(_kPalette, v.name);
@@ -132,7 +142,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
 final sharedPrefsProvider = Provider<SharedPreferences>((_) => throw UnimplementedError('main.dart da override qilinadi'));
 
+final tokenStoreProvider = Provider<TokenStore>((_) => MemoryTokenStore());
+/// Ishga tushishda xavfsiz xotiradan o'qilgan token (main.dart da override qilinadi).
+final initialTokenProvider = Provider<String?>((_) => null);
+
 final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
   final prefs = ref.watch(sharedPrefsProvider);
-  return SettingsNotifier(prefs, SettingsNotifier.load(prefs));
+  return SettingsNotifier(prefs, SettingsNotifier.load(prefs, token: ref.watch(initialTokenProvider)),
+      ref.watch(tokenStoreProvider));
 });

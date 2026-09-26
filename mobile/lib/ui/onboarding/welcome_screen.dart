@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api_client.dart';
 import '../../l10n/strings.dart';
+import '../../notifications/reminders.dart';
 import '../../state/providers.dart';
 import '../../state/settings.dart';
 import '../../theme/theme.dart';
@@ -48,8 +49,17 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         'password': _password.text,
         'timezone': DateTime.now().timeZoneName == 'UTC' ? 'UTC' : 'Asia/Tashkent',
       });
-      await ref.read(settingsProvider.notifier).setToken(res['token'] as String);
-      await ref.read(settingsProvider.notifier).setOnboarded(true);
+      final n = ref.read(settingsProvider.notifier);
+      // Boshqa hisob bilan kirilsa, oldingi hisobning kesh va navbatdagi qaydlari unga yuborilmasin.
+      final userId = res['userId'] as String;
+      // `null` — oldingi hisob noma'lum (eski versiya yoki majburiy chiqish): ehtiyot uchun tozalanadi.
+      if (n.lastUserId != userId) {
+        await Reminders.instance.cancelAll();
+        await ref.read(localDbProvider).wipe();
+      }
+      await n.setLastUserId(userId);
+      await n.setToken(res['token'] as String);
+      await n.setOnboarded(true);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const AppShell()), (_) => false,
@@ -76,7 +86,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         ],
       ),
     );
-    if (ok == true) await ref.read(settingsProvider.notifier).setBaseUrl(ctrl.text.trim());
+    if (ok != true) return;
+    final url = ctrl.text.trim();
+    if (!isAllowedBaseUrl(url)) {
+      setState(() => _error = 'Manzil https bilan boshlanishi kerak (masalan https://stride.example.uz).');
+      return;
+    }
+    await ref.read(settingsProvider.notifier).setBaseUrl(url);
   }
 
   @override

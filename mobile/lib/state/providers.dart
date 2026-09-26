@@ -1,15 +1,34 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api_client.dart';
 import '../data/local_db.dart';
 import '../data/repository.dart';
 import '../domain/models.dart';
+import 'navigation.dart';
 import 'settings.dart';
 
 final localDbProvider = Provider<LocalDb>((_) => throw UnimplementedError('main.dart da override qilinadi'));
 
 final apiClientProvider = Provider<ApiClient>((ref) {
   final s = ref.watch(settingsProvider);
-  final client = ApiClient(baseUrl: s.baseUrl, token: s.token);
+  // `ref` emas, notifier ushlanadi: kechikkan 401 yopilgan provider ustida ishlamasin.
+  final settings = ref.read(settingsProvider.notifier);
+  final client = ApiClient(
+    baseUrl: s.baseUrl,
+    token: s.token,
+    // Lokal baza va navbat saqlanadi: xuddi shu hisob bilan qayta kirilsa qaydlar yuboriladi.
+    onUnauthorized: () {
+      if (!settings.signedIn) return;
+      settings.setToken(null);
+      final builder = signedOutScreen;
+      if (builder != null) {
+        rootNavigatorKey.currentState?.pushAndRemoveUntil(MaterialPageRoute<void>(builder: builder), (_) => false);
+      }
+      rootMessengerKey.currentState?.showSnackBar(
+        const SnackBar(content: Text('Sessiya tugadi. Iltimos, qayta kiring.')),
+      );
+    },
+  );
   ref.onDispose(client.close);
   return client;
 });

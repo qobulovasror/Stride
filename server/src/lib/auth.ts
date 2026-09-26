@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { pool } from '../db/pool.js';
 import { tokenHash } from './crypto.js';
-import { err } from '../domain/errors.js';
+import { DomainError, err } from '../domain/errors.js';
 
 export interface Principal {
   userId: string;
@@ -51,9 +51,10 @@ export async function principalFromToken(token: string): Promise<Principal | nul
 
 export async function requirePrincipal(req: FastifyRequest, kind?: Principal['kind']): Promise<Principal> {
   const t = bearerOf(req);
-  if (!t) throw err.forbidden('Token yo‘q');
+  // 401 — sessiya yo'q yoki tugagan (mijoz qayta kirishga yuboradi); 403 — token bor, lekin huquq yetmaydi.
+  if (!t) throw new DomainError('unauthorized', 'Token yo‘q', 401);
   const p = await principalFromToken(t);
-  if (!p) throw err.forbidden('Token yaroqsiz yoki bekor qilingan');
+  if (!p) throw new DomainError('unauthorized', 'Sessiya tugagan yoki bekor qilingan. Qayta kiring.', 401);
   if (kind && p.kind !== kind) {
     // MCP tokeni hisob egasining ilovasi o'rniga ishlata olmaydi:
     // tashqi AI uchun yagona yuza — `/mcp`.

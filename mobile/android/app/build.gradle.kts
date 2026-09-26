@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -32,11 +34,33 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release imzosi `android/key.properties` dan (git ga tushmaydi). Fayl bo'lmasa release
+    // build debug kalit bilan imzolanmaydi — Play'ga yuklab bo'lmaydigan APK tasodifan chiqmasin.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("key.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (keystoreProps.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    val wantsRelease = gradle.startParameter.taskNames.any { it.contains("Release") }
+    if (wantsRelease && keystoreProps.getProperty("storeFile") == null) {
+        throw GradleException("Release build uchun android/key.properties kerak (README → Android build).")
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
         }
     }
 }

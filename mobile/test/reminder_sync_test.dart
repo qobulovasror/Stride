@@ -47,7 +47,7 @@ void main() {
       }
       return http.Response('{}', 200);
     });
-    final repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: client), db: db);
+    final repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: client), db: db);
 
     expect(await db.occurrencesBetween(iso(today), iso(tomorrow)), isEmpty);
 
@@ -72,11 +72,11 @@ void main() {
       }
       return http.Response(jsonEncode({'reminders': const []}), 200);
     });
-    final warm = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: okClient), db: db);
+    final warm = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: okClient), db: db);
     await buildReminderSyncPlan(repo: warm, db: db, now: today);
 
     final offline = MockClient((req) async => throw const _Offline());
-    final repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: offline), db: db);
+    final repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: offline), db: db);
     final plan = await buildReminderSyncPlan(
       repo: repo, db: db, now: DateTime(today.year, today.month, today.day, 23, 0),
     );
@@ -96,11 +96,11 @@ void main() {
         200,
       );
     });
-    final warm = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: okClient), db: db);
+    final warm = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: okClient), db: db);
     await buildReminderSyncPlan(repo: warm, db: db, now: today);
 
     final offline = MockClient((req) async => throw const _Offline());
-    final repo = Repository(api: ApiClient(baseUrl: 'http://test', token: 't', inner: offline), db: db);
+    final repo = Repository(api: ApiClient(baseUrl: 'https://test', token: 't', inner: offline), db: db);
     final plan = await buildReminderSyncPlan(
       repo: repo, db: db, now: DateTime(today.year, today.month, today.day, 8, 0),
     );

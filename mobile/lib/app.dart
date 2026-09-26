@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'state/navigation.dart';
 import 'state/settings.dart';
 import 'theme/theme.dart';
 import 'theme/tokens.dart';
@@ -13,8 +14,11 @@ class StrideApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    signedOutScreen = (_) => const WelcomeScreen();
     return MaterialApp(
       title: 'Stride',
+      navigatorKey: rootNavigatorKey,
+      scaffoldMessengerKey: rootMessengerKey,
       debugShowCheckedModeBanner: false,
       themeMode: settings.themeMode,
       theme: buildTheme(settings.palette, Brightness.light),

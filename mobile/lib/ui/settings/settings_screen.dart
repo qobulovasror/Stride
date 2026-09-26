@@ -11,6 +11,7 @@ import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 import '../onboarding/welcome_screen.dart';
 import '../widgets/common.dart';
+import '../../state/clipboard_guard.dart';
 import 'connections_screen.dart';
 import 'prayer_screen.dart';
 import 'reminders_screen.dart';
@@ -113,6 +114,18 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => _editBaseUrl(context, ref),
           ),
           _Tile(
+            icon: Icons.password_outlined,
+            title: 'Parolni almashtirish',
+            subtitle: 'Boshqa qurilmalar va AI ulanishlari yopiladi',
+            onTap: () => _changePassword(context, ref),
+          ),
+          _Tile(
+            icon: Icons.devices_other_outlined,
+            title: 'Boshqa qurilmalardan chiqish',
+            subtitle: 'Faqat shu telefon kirgan holda qoladi',
+            onTap: () => _logoutOthers(context, ref),
+          ),
+          _Tile(
             icon: Icons.logout,
             title: S.signOut,
             subtitle: 'Lokal ma’lumot ham tozalanadi',
@@ -134,10 +147,27 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   static Future<void> _export(BuildContext context, WidgetRef ref) async {
+    // MASVS-PRIVACY: nusxa xotirasi boshqa ilovalarga ochiq — avval ogohlantiramiz, keyin tozalaymiz.
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(S.exportData),
+        content: const Text(
+          'Eksport sog‘liq qaydlari va ma’naviy amallarni o‘z ichiga oladi. U nusxa olish xotirasiga '
+          'ko‘chiriladi va 60 soniyadan keyin avtomatik tozalanadi. Uni faqat ishonchli joyga qo‘ying.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ko‘chirish')),
+        ],
+      ),
+    );
+    if (go != true) return;
     try {
       final data = await ref.read(repositoryProvider).exportAll();
       final text = const JsonEncoder.withIndent('  ').convert(data);
       await Clipboard.setData(ClipboardData(text: text));
+      ClipboardGuard.instance.arm(text);
       if (!context.mounted) return;
       showDialog<void>(
         context: context,
@@ -173,7 +203,64 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
-    if (ok == true) await ref.read(settingsProvider.notifier).setBaseUrl(ctrl.text.trim());
+    if (ok != true) return;
+    final url = ctrl.text.trim();
+    if (!isAllowedBaseUrl(url)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Manzil https bilan boshlanishi kerak.')),
+        );
+      }
+      return;
+    }
+    await ref.read(settingsProvider.notifier).setBaseUrl(url);
+  }
+
+  static Future<void> _changePassword(BuildContext context, WidgetRef ref) async {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Parolni almashtirish'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: current, obscureText: true, autofillHints: const [AutofillHints.password],
+              decoration: const InputDecoration(labelText: 'Joriy parol')),
+          const SizedBox(height: Space.sm),
+          TextField(controller: next, obscureText: true, autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(labelText: 'Yangi parol (kamida 8 belgi)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text(S.save)),
+        ],
+      ),
+    );
+    final cur = current.text, nw = next.text;
+    current.dispose();
+    next.dispose();
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (nw.length < 8) {
+      messenger.showSnackBar(const SnackBar(content: Text('Yangi parol kamida 8 belgi bo‘lsin.')));
+      return;
+    }
+    try {
+      await ref.read(apiClientProvider).post('/v1/auth/password', {'currentPassword': cur, 'newPassword': nw});
+      messenger.showSnackBar(const SnackBar(content: Text('Parol almashtirildi. Boshqa sessiyalar yopildi.')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  static Future<void> _logoutOthers(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final r = await ref.read(apiClientProvider).post('/v1/auth/logout-others');
+      messenger.showSnackBar(SnackBar(content: Text('${r['revoked'] ?? 0} ta boshqa sessiya yopildi.')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   static Future<void> _signOut(BuildContext context, WidgetRef ref) async {
@@ -190,7 +277,9 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (ok != true) return;
     try {
-      await ref.read(apiClientProvider).post('/v1/auth/logout');
+      // Callbacksiz mijoz: token allaqachon bekor bo'lsa "sessiya tugadi" oqimi ishga tushmasin.
+      final s = ref.read(settingsProvider);
+      await ApiClient(baseUrl: s.baseUrl, token: s.token).post('/v1/auth/logout');
     } on ApiException {
       // Tarmoq bo'lmasa ham lokal chiqish bajariladi.
     }

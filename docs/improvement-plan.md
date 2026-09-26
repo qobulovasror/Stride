@@ -18,7 +18,7 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 | 1.4 | `TOKEN_PEPPER` productionda majburiy; scrypt N=2^17, parametrlar hashda saqlanadi, eski hash o'qiladi | ASVS 2.4 | ✅ |
 | 1.5 | Timezone IANA tekshiruvi (register/profil) | API8, input validation | ✅ |
 | 1.6 | CORS ro'yxati env dan; xavfsizlik sarlavhalari; `/health` dan env/model olib tashlansin | API8 | ✅ |
-| 1.7 | Mobil tokenga muddat (sirg'aluvchi), parolni o'zgartirish + barcha sessiyalarni bekor qilish | ASVS 3.3 | ✅ server; mobil UI → 4.4 |
+| 1.7 | Mobil tokenga muddat (sirg'aluvchi), parolni o'zgartirish + barcha sessiyalarni bekor qilish | ASVS 3.3 | ✅ (mobil UI: Sozlamalar → Hisob) |
 | 1.8 | Ro'yxatdan o'tishda email enumeratsiya/timing farqini kamaytirish | ASVS 2.x | ⚠️ timing tenglashtirildi; ro‘yxatdagi 409 qoldi (email tasdiqlashsiz yashirib bo‘lmaydi) |
 
 ## P2. Domen va AI xavfsizligi
@@ -54,12 +54,12 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Mezon | Holat |
 |---|---|---|---|
-| 4.1 | Token `flutter_secure_storage` (Keystore) da; eski SharedPreferences dan ko'chirish | MASVS-STORAGE-1 | ⬜ |
-| 4.2 | `allowBackup=false` + `data_extraction_rules` | MASVS-STORAGE-2 | ⬜ |
-| 4.3 | HTTPS majburiy (faqat lokal/emulator manzillar istisno) + `network_security_config` | MASVS-NETWORK-1 | ⬜ |
-| 4.4 | 401 → avtomatik chiqish va kirish ekraniga qaytish | MASVS-AUTH | ⬜ |
-| 4.5 | Release imzosi `key.properties` dan; obfuscation yo'riqnomasi | MASVS-CODE | ⬜ |
-| 4.6 | Eksport clipboard o'rniga ulashish oynasi / ogohlantirish | MASVS-PRIVACY | ⬜ |
+| 4.1 | Token `flutter_secure_storage` (Keystore) da; eski SharedPreferences dan ko'chirish | MASVS-STORAGE-1 | ✅ |
+| 4.2 | `allowBackup=false` + `data_extraction_rules` | MASVS-STORAGE-2 | ⚠️ zaxira yopildi; lokal SQLite shifrlanmagan (SQLCipher native build talab qiladi — keyingi qadam) |
+| 4.3 | HTTPS majburiy (faqat lokal/emulator manzillar istisno) + `network_security_config` | MASVS-NETWORK-1 | ✅ |
+| 4.4 | 401 → avtomatik chiqish va kirish ekraniga qaytish | MASVS-AUTH | ✅ |
+| 4.5 | Release imzosi `key.properties` dan; obfuscation yo'riqnomasi | MASVS-CODE | ✅ |
+| 4.6 | Eksport clipboard o'rniga ulashish oynasi / ogohlantirish | MASVS-PRIVACY | ✅ |
 
 ## P5. Mobil offline mustahkamligi
 
