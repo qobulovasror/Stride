@@ -113,6 +113,8 @@ cd server && DEMO_MODE=true npm run seed:demo
 
 Namuna faqat `DEMO_MODE=true` bilan yaratiladi va alohida hisobda turadi, shuning uchun
 haqiqiy qaydlaringiz bilan aralashmaydi.
+Kirgandan keyin ilova maxfiylik siyosatiga rozilik so'raydi (namuna hisob uchun ham rozilik
+oldindan belgilanmaydi — GDPR 9-modda). Rozilik bo'lmasa server qayd yozishni rad etadi.
 
 ## 4. Mobil ilova
 

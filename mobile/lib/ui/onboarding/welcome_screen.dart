@@ -8,6 +8,8 @@ import '../../state/settings.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 import '../shell.dart';
+import '../../l10n/privacy.dart';
+import 'consent_form.dart';
 
 /// Birinchi ochish: bir jumlada qiymat, namunaviy kun, keyin yo'l tanlash.
 /// To'liq hayot anketasi majburiy emas.
@@ -25,6 +27,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   final _password = TextEditingController();
   bool _busy = false;
   String? _error;
+  bool _consentSpecial = false, _consentAge = false;
 
   @override
   void dispose() {
@@ -38,6 +41,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       setState(() => _error = 'E-pochta va kamida 8 belgili parol kiriting.');
       return;
     }
+    if (_register && !ConsentForm.complete(_consentSpecial, _consentAge)) {
+      setState(() => _error = 'Hisob ochish uchun ikkala tasdiqni belgilang.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -48,6 +55,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         'email': _email.text.trim(),
         'password': _password.text,
         'timezone': DateTime.now().timeZoneName == 'UTC' ? 'UTC' : 'Asia/Tashkent',
+        if (_register) 'consent': privacyConsentPayload(),
       });
       final n = ref.read(settingsProvider.notifier);
       // Boshqa hisob bilan kirilsa, oldingi hisobning kesh va navbatdagi qaydlari unga yuborilmasin.
@@ -154,6 +162,14 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                 autofillHints: const [AutofillHints.password],
                 decoration: const InputDecoration(labelText: S.password),
               ),
+              if (_register) ...[
+                const SizedBox(height: Space.md),
+                ConsentForm(
+                  specialData: _consentSpecial, age: _consentAge,
+                  onSpecialData: (v) => setState(() => _consentSpecial = v),
+                  onAge: (v) => setState(() => _consentAge = v),
+                ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: Space.md),
                 Text(_error!, style: TextStyle(color: context.c.danger)),

@@ -89,6 +89,11 @@ class _AiScreenState extends ConsumerState<AiScreen> {
           proposalId: proposal?['id'] as String?,
           pending: false,
         ));
+        // Xavf signali (og'riq, jarohat, ovqatlanish): tibbiy yo'naltirish alohida, ajralib turadi.
+        final safety = res['safety'] as Map?;
+        if (safety != null) {
+          _messages.add((role: 'safety', text: '${safety['message']}', proposalId: null, pending: false));
+        }
         if (res['proposalError'] != null) {
           _messages.add((role: 'assistant', text: '${res['proposalError']}', proposalId: null, pending: false));
         }
@@ -267,6 +272,28 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == 'user';
+    if (message.role == 'safety') {
+      // Rang bilan birga belgi va sarlavha — faqat rangga tayanmaydi.
+      return Padding(
+        padding: const EdgeInsets.only(bottom: Space.sm),
+        child: Semantics(
+          liveRegion: true,
+          child: Container(
+            padding: const EdgeInsets.all(Space.md),
+            decoration: BoxDecoration(
+              border: Border.all(color: context.c.danger),
+              borderRadius: BorderRadius.circular(Space.radiusSmall),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.health_and_safety_outlined, color: context.c.danger),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Text('Sog‘liq ogohlantirishi: ${message.text}',
+                  style: Theme.of(context).textTheme.bodyLarge)),
+            ]),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.sm),
       child: Column(

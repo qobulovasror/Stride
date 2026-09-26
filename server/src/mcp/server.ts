@@ -231,6 +231,9 @@ export async function mcpRoutes(app: FastifyInstance) {
         .status(401)
         .send({ error: 'unauthorized', message: 'MCP tokeni talab qilinadi' });
     }
+    if (!principal.consentOk) {
+      return reply.status(403).send({ error: 'privacy_consent_required', message: 'Foydalanuvchi ilovada maxfiylik siyosatiga rozilik bermagan' });
+    }
     const server = buildMcpServer(principal);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     reply.raw.on('close', () => { void transport.close(); void server.close(); });

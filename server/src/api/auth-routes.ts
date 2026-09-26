@@ -6,6 +6,7 @@ import { checkCredentials, loginError } from '../lib/login-guard.js';
 import { isValidTimezone } from '../domain/dates.js';
 import { config } from '../lib/config.js';
 import { MOBILE_TOKEN_DAYS } from '../lib/auth.js';
+import { PRIVACY_VERSION } from '../lib/privacy.js';
 import { DomainError, err } from '../domain/errors.js';
 import { authHook, principal } from './util.js';
 import { audit } from '../domain/proposal-service.js';
@@ -17,11 +18,26 @@ const timezone = z.string().min(1).max(64).refine(isValidTimezone, 'Noma’lum v
 export const authRateLimit = () => ({ rateLimit: { max: config.authRateLimit, timeWindow: '1 minute' } });
 
 
+/** Ikkala tasdiq ham ochiq `true` bo'lishi shart — jimlik yoki oldindan belgilangan katak rozilik emas. */
+const privacyConsent = z.object({
+  privacyVersion: z.string().max(20),
+  specialCategoryData: z.literal(true),
+  ageOver16: z.literal(true),
+});
+
+/** Eski ilova eski siyosat matnini ko'rsatgan: unga rozilik joriy siyosatga rozilik emas. */
+function assertCurrentPolicy(c: z.infer<typeof privacyConsent>) {
+  if (c.privacyVersion !== PRIVACY_VERSION) {
+    throw new DomainError('privacy_outdated', 'Maxfiylik siyosati yangilangan. Ilovani yangilab, qayta urinib ko‘ring.', 409);
+  }
+}
+
 const credentials = z.object({
   email: z.email(),
   password: z.string().min(8).max(200),
   timezone: timezone.default('Asia/Tashkent'),
   displayName: z.string().max(100).optional(),
+  consent: privacyConsent,
 });
 
 async function issueMobileToken(userId: string) {
@@ -37,12 +53,15 @@ async function issueMobileToken(userId: string) {
 export async function authRoutes(app: FastifyInstance) {
   app.post('/v1/auth/register', { config: authRateLimit() }, async (req, reply) => {
     const body = credentials.parse(req.body);
+    assertCurrentPolicy(body.consent);
     const exists = await pool.query('select 1 from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
     if (exists.rowCount) throw err.conflict('Bu e-pochta bilan hisob mavjud');
     const userId = await tx(async (c) => {
       const r = await c.query(
-        'insert into users (email, password_hash, display_name, timezone) values ($1,$2,$3,$4) returning id',
-        [body.email, await hashPassword(body.password), body.displayName ?? null, body.timezone],
+        `insert into users (email, password_hash, display_name, timezone,
+                            privacy_version, privacy_accepted_at, special_data_consent_at, age_confirmed_at)
+         values ($1,$2,$3,$4,$5, now(), now(), now()) returning id`,
+        [body.email, await hashPassword(body.password), body.displayName ?? null, body.timezone, PRIVACY_VERSION],
       );
       const id = r.rows[0].id as string;
       await c.query('insert into sync_state (user_id) values ($1)', [id]);
@@ -75,9 +94,18 @@ export async function authRoutes(app: FastifyInstance) {
 
     scoped.get('/v1/me', async (req) => {
       const p = principal(req);
-      const r = await pool.query('select id, email, display_name, timezone, locale, created_at from users where id=$1', [p.userId]);
+      const r = await pool.query(
+        `select id, email, display_name, timezone, locale, created_at, privacy_version, special_data_consent_at
+           from users where id=$1`, [p.userId],
+      );
       const s = await pool.query('select server_data_as_of, last_push_at from sync_state where user_id=$1', [p.userId]);
-      return { ...r.rows[0], syncedAt: s.rows[0]?.server_data_as_of ?? null };
+      const { privacy_version, special_data_consent_at, ...me } = r.rows[0];
+      return {
+        ...me, syncedAt: s.rows[0]?.server_data_as_of ?? null,
+        privacyVersion: PRIVACY_VERSION,
+        // Eski hisoblar yoki siyosat yangilangan: ilova rozilik oynasini ko'rsatadi.
+        privacyConsentRequired: privacy_version !== PRIVACY_VERSION || !special_data_consent_at,
+      };
     });
 
     scoped.patch('/v1/me', async (req) => {
@@ -85,6 +113,18 @@ export async function authRoutes(app: FastifyInstance) {
       const body = z.object({ timezone: timezone.optional(), displayName: z.string().max(100).optional() }).parse(req.body);
       await pool.query('update users set timezone=coalesce($2,timezone), display_name=coalesce($3,display_name) where id=$1',
         [p.userId, body.timezone ?? null, body.displayName ?? null]);
+      return { ok: true };
+    });
+
+    /** Mavjud hisob uchun rozilik (siyosat yangilanganda yoki migratsiyadan oldingi hisoblar). */
+    scoped.post('/v1/me/privacy-consent', async (req) => {
+      const p = principal(req);
+      assertCurrentPolicy(privacyConsent.parse(req.body));
+      await pool.query(
+        `update users set privacy_version=$2, privacy_accepted_at=now(), special_data_consent_at=now(),
+                age_confirmed_at=now() where id=$1`, [p.userId, PRIVACY_VERSION],
+      );
+      await audit(pool, p.userId, 'user', 'privacy.consent', 'user', p.userId, { version: PRIVACY_VERSION });
       return { ok: true };
     });
 

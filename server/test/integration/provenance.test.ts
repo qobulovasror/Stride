@@ -66,7 +66,7 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
       planId, baseVersionId: planVersionId, title: 'x', summary: 'x',
       assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
       // `originId` op maydonlari ro'yxatida yo'q — sxema uni qabul qilmaydi.
-      ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 40, originId: null } as never }],
+      ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 25, originId: null } as never }],
       unverifiedClaims: [],
     });
     await a.inject({ method: 'POST', url: `/v1/proposals/${prop.id}/decide`, headers: auth(u), payload: { decision: 'accept' } });
@@ -87,7 +87,7 @@ describe('amal kelib chiqishi versiyalar orasida saqlanadi', () => {
     const server = buildMcpServer({
       userId: u.userId, timezone: 'Asia/Tashkent', kind: 'mcp',
       grantId: '00000000-0000-0000-0000-000000000000', clientId: null,
-      scopes: ['plan:read', 'sources:read'], audience: null,
+      scopes: ['plan:read', 'sources:read'], audience: null, consentOk: true,
     });
     // Ichki vosita ro'yxatidan foydalanamiz (to'liq protokol testi `mcp.test.ts` da).
     const registered = (server as unknown as {

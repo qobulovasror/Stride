@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
-import { auth, closeApp, consentForm, mcpToken, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, consentForm, mcpToken, newUser, pool, PRIVACY_CONSENT, testApp } from '../helpers.js';
 import { buildApp } from '../../src/app.js';
 import { config } from '../../src/lib/config.js';
 
@@ -125,7 +125,7 @@ describe('Kirish: lockout, timezone, parol', () => {
 
   it('noto‘g‘ri vaqt mintaqasi qabul qilinmaydi', async () => {
     const a = await testApp();
-    const r = await a.inject({ method: 'POST', url: '/v1/auth/register', payload: { email: `tz-${randomBytes(4).toString('hex')}@example.com`, password: 'parol12345', timezone: 'Mars/Olympus' } });
+    const r = await a.inject({ method: 'POST', url: '/v1/auth/register', payload: { email: `tz-${randomBytes(4).toString('hex')}@example.com`, password: 'parol12345', timezone: 'Mars/Olympus', consent: PRIVACY_CONSENT } });
     expect(r.statusCode).toBe(400);
     const u = await newUser();
     const p = await a.inject({ method: 'PATCH', url: '/v1/me', headers: auth(u), payload: { timezone: 'Not/AZone' } });

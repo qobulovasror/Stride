@@ -75,10 +75,10 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Mezon | Holat |
 |---|---|---|---|
-| 6.1 | Promptlarga xavfsizlik qoidalari: og'riq/jarohat, keskin kaloriya kamomadi, ovqatlanish buzilishi signallari → to'xtash va mutaxassisga yo'naltirish | MARS info quality, LLM09 | ⬜ |
-| 6.2 | Yuklama o'sishi chegarasi (`plan-ops`): AI bir taklifda miqdorni >10% oshira olmaydi | Xavfsiz progressiya | ⬜ |
-| 6.3 | Ro'yxatdan o'tishda: tibbiy disclaimer, maxsus toifadagi ma'lumot uchun aniq rozilik, 16+ tasdiq; serverda qayd | GDPR 9(2)(a), 8 | ⬜ |
-| 6.4 | `docs/privacy-policy.md` qoralamasi | GDPR 13 | ⬜ |
+| 6.1 | Promptlarga xavfsizlik qoidalari: og'riq/jarohat, keskin kaloriya kamomadi, ovqatlanish buzilishi signallari → to'xtash va mutaxassisga yo'naltirish | MARS info quality, LLM09 | ✅ |
+| 6.2 | Yuklama o'sishi chegarasi (`plan-ops`): AI bir taklifda miqdorni >10% oshira olmaydi | Xavfsiz progressiya | ✅ |
+| 6.3 | Ro'yxatdan o'tishda: tibbiy disclaimer, maxsus toifadagi ma'lumot uchun aniq rozilik, 16+ tasdiq; serverda qayd | GDPR 9(2)(a), 8 | ✅ |
+| 6.4 | `docs/privacy-policy.md` qoralamasi | GDPR 13 | ✅ qoralama — yuridik ko‘rik kerak |
 
 ## P7. Xulq-atvor o'zgarishi (odat hosil qilish)
 

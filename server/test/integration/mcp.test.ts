@@ -183,7 +183,7 @@ describe('MCP serveri', () => {
         baseVersionId: planVersionId, title: 'Yurishni uzaytirish',
         summary: 'Tez yurishni 40 daqiqaga oshirish', rationale: 'Ikki hafta to‘liq bajarilgan',
         assumptions: ['Vaqt bor'], scope: 'future_occurrences',
-        ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 40 } }],
+        ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 25 } }],
       },
     }));
     expect(res.isError).toBe(false);
@@ -199,7 +199,7 @@ describe('MCP serveri', () => {
     });
     expect(decided.json().status).toBe('accepted');
     const after = await a.inject({ method: 'GET', url: `/v1/plans/${planId}`, headers: auth(u) });
-    expect(after.json().snapshot.actions.find((x: { stableKey: string }) => x.stableKey === 'tez-yurish').durationMin).toBe(40);
+    expect(after.json().snapshot.actions.find((x: { stableKey: string }) => x.stableKey === 'tez-yurish').durationMin).toBe(25);
     await client.close();
   });
 

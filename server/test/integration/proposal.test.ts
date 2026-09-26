@@ -167,7 +167,7 @@ describe('taklif va versiyalar', () => {
       planId, baseVersionId: planVersionId, title: 'Eski sana', summary: 'test',
       assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
       effectiveFrom: '2020-01-01',
-      ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 45 } }],
+      ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 25 } }],
       unverifiedClaims: [],
     });
     expect(prop.effectiveFrom).not.toBe('2020-01-01');

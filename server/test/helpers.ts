@@ -1,4 +1,5 @@
 import './env.js';
+import { PRIVACY_VERSION } from '../src/lib/privacy.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
@@ -22,12 +23,15 @@ export async function closeApp() {
 
 export interface TestUser { token: string; userId: string; email: string }
 
+/** Ro'yxatdan o'tish uchun majburiy aniq rozilik (GDPR 9-modda). */
+export const PRIVACY_CONSENT = { privacyVersion: PRIVACY_VERSION, specialCategoryData: true, ageOver16: true };
+
 export async function newUser(timezone = 'Asia/Tashkent'): Promise<TestUser> {
   const a = await testApp();
   const email = `t-${randomUUID()}@example.com`;
   const res = await a.inject({
     method: 'POST', url: '/v1/auth/register',
-    payload: { email, password: 'parol12345', timezone },
+    payload: { email, password: 'parol12345', timezone, consent: PRIVACY_CONSENT },
   });
   if (res.statusCode !== 201) throw new Error(`register failed: ${res.body}`);
   const body = res.json();

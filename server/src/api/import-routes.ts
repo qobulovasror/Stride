@@ -4,6 +4,7 @@ import { pool } from '../db/pool.js';
 import { authHook, principal } from './util.js';
 import { activateDecisions, activateImport, startImport } from '../ai/import-service.js';
 import { err } from '../domain/errors.js';
+import { detectSafety } from '../domain/safety.js';
 
 export async function importRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authHook);
@@ -45,6 +46,8 @@ export async function importRoutes(app: FastifyInstance) {
       // Asl matn saqlanadi va har bir obyekt uning parchasiga bog'langan.
       rawText: x.content, sourceLabel: x.source_label, mime: x.mime,
       extraction: x.extraction, unmapped: x.unmapped_segments, decisions: x.decisions,
+      // Matnda og'riq/ochlik kabi xavfli ko'rsatma bo'lsa, faollashtirishdan oldin ogohlantiriladi.
+      safety: detectSafety(String(x.content ?? '')),
     };
   });
 

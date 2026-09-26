@@ -239,6 +239,11 @@ class _ImportReviewScreenState extends ConsumerState<ImportReviewScreen> {
             padding: const EdgeInsets.only(bottom: Space.md),
             child: _Notice(text: S.aiMock, icon: Icons.science_outlined),
           ),
+        if (_data!['safety'] is Map) ...[
+          _Notice(text: 'Sog‘liq ogohlantirishi: ${(_data!['safety'] as Map)['message']}',
+              icon: Icons.health_and_safety_outlined, warning: true),
+          const SizedBox(height: Space.md),
+        ],
         // Birinchi navbatda hal qilinishi zarur noaniqliklar.
         if (openQuestions.isNotEmpty) ...[
           _Notice(text: openQuestions.join('\n'), icon: Icons.help_outline, warning: true),

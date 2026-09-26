@@ -13,6 +13,7 @@ import { addDays, weekStart, todayIn, type IsoDate } from '../domain/dates.js';
 import { config } from '../lib/config.js';
 import { recordAiTokens, reserveAiRequest } from './quota.js';
 import { err } from '../domain/errors.js';
+import { detectSafety } from '../domain/safety.js';
 
 export async function chat(ctx: { userId: string; timezone: string }, message: string, planId?: string) {
   const provider = aiProvider();
@@ -30,6 +31,16 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
     'insert into chat_messages (user_id, role, content, context_scopes) values ($1,$2,$3,$4)',
     [ctx.userId, 'user', message, messageScopes(aiCtx.consents)],
   );
+
+  // Shoshilinch belgi: modelga yuborilmaydi va AI kvotasi sarflanmaydi — faqat aniq yo'naltirish.
+  const safety = detectSafety(message);
+  if (safety?.flag === 'urgent') {
+    await pool.query(
+      'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
+      [ctx.userId, 'assistant', safety.message, JSON.stringify({ safety: safety.flag }), messageScopes(aiCtx.consents)],
+    );
+    return { reply: safety.message, proposal: null, safety, provider: 'safety', model: 'rules', withheldFromAi: aiCtx.withheld };
+  }
 
   const messages = [
     ...history.rows.reverse().filter((m) => m.role !== 'system').map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
@@ -54,6 +65,17 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
     throw err.invalid('AI javobi sxemaga mos kelmadi', { issues: parsed.error.issues.slice(0, 5) });
   }
   const out = parsed.data;
+  // Xavfli signal bo'lsa AI taklifi rejaga umuman tushmaydi (model qoidani buzgan bo'lsa ham).
+  if (safety && out.proposal) {
+    await pool.query(
+      'insert into chat_messages (user_id, role, content, meta, context_scopes) values ($1,$2,$3,$4,$5)',
+      [ctx.userId, 'assistant', out.reply, JSON.stringify({ proposalRejected: 'safety', flag: safety.flag }), messageScopes(aiCtx.consents)],
+    );
+    return {
+      reply: out.reply, proposal: null, safety, provider: res.provider, model: res.model,
+      proposalError: 'Xavfsizlik sababli reja o‘zgarishi taklif qilinmadi.', withheldFromAi: aiCtx.withheld,
+    };
+  }
 
   let proposal: { id: string; status: string; warnings: unknown[]; diff: unknown } | null = null;
   if (out.proposal && out.proposal.ops.length > 0 && aiCtx.planId && aiCtx.snapshot) {
@@ -86,7 +108,7 @@ export async function chat(ctx: { userId: string; timezone: string }, message: s
   );
 
   return {
-    reply: out.reply, proposal, provider: res.provider, model: res.model,
+    reply: out.reply, proposal, safety, provider: res.provider, model: res.model,
     // Ruxsat berilmagani uchun nimalar yuborilmagani foydalanuvchiga ochiq ko'rsatiladi.
     withheldFromAi: aiCtx.withheld,
   };

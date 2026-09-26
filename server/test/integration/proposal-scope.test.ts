@@ -126,7 +126,7 @@ describe('S5 — takliflarning eskirishi', () => {
     return createProposal(pool, { userId: u.userId, timezone: TZ, origin: 'ai_chat' }, {
       planId, baseVersionId, title, summary: title,
       assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
-      ops: [{ op: 'update_action', stableKey: key, fields: { durationMin: 42 } }],
+      ops: [{ op: 'update_action', stableKey: key, fields: { durationMin: 12 } }],
       unverifiedClaims: [],
     });
   }

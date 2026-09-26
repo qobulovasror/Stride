@@ -4,7 +4,9 @@ import '../domain/models.dart';
 import '../l10n/strings.dart';
 import '../notifications/reminders.dart';
 import '../state/providers.dart';
+import '../data/api_client.dart';
 import '../state/reminder_service.dart';
+import 'onboarding/consent_screen.dart';
 import 'today/action_detail_screen.dart';
 import 'ai/ai_screen.dart';
 import 'plan/plan_screen.dart';
@@ -28,6 +30,9 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     Reminders.instance.pendingOccurrenceId.addListener(_openPendingNotification);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Rozilik birinchi: usiz sog'liq qaydlari serverga yuborilmaydi.
+      await _checkPrivacyConsent();
+      if (!mounted) return;
       // Ilova ochilishi — foydalanuvchi harakati: kutayotgan hamma qayd yuboriladi.
       await ref.read(repositoryProvider).flush().catchError((_) => ref.read(repositoryProvider).status());
       // `syncReminders` kerakli oynani o'zi serverdan yuklaydi, shuning uchun
@@ -36,6 +41,32 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       if (!mounted) return;
       await _openPendingNotification();
     });
+  }
+
+  bool _consentConfirmed = false;
+  bool _consentShowing = false;
+
+  /// Rozilik yo'q yoki siyosat yangilangan bo'lsa, ilovadan foydalanishdan oldin so'raladi.
+  /// Offline bo'lsa har qaytishda qayta tekshiriladi (server baribir yozuvni qabul qilmaydi).
+  Future<void> _checkPrivacyConsent() async {
+    if (_consentConfirmed || _consentShowing) return;
+    try {
+      final me = await ref.read(repositoryProvider).me();
+      if (me['privacyConsentRequired'] != true) {
+        _consentConfirmed = true;
+        return;
+      }
+      if (!mounted) return;
+      _consentShowing = true;
+      final ok = await Navigator.of(context).push(MaterialPageRoute<bool>(
+        fullscreenDialog: true, builder: (_) => const ConsentScreen(),
+      ));
+      _consentConfirmed = ok == true;
+    } on ApiException {
+      // Offline: keyingi qaytishda qayta tekshiriladi.
+    } finally {
+      _consentShowing = false;
+    }
   }
 
   @override
@@ -70,7 +101,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Ilova qaytganda navbatdagi qaydlar yuboriladi.
     if (state == AppLifecycleState.resumed) {
-      ref.read(repositoryProvider).flush().catchError((_) => ref.read(repositoryProvider).status()).then((_) async {
+      _checkPrivacyConsent().then((_) => ref.read(repositoryProvider).flush()).catchError((_) => ref.read(repositoryProvider).status()).then((_) async {
         if (!mounted) return;
         ref.invalidate(syncStatusProvider);
         await ref.read(reminderSyncProvider)();

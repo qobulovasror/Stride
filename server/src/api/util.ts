@@ -14,7 +14,17 @@ declare module 'fastify' {
  */
 export async function authHook(req: FastifyRequest) {
   req.principal = await requirePrincipal(req, 'mobile');
+  // GDPR 9-modda: rozilik bo'lmasa sog'liq/diniy ma'lumot YOZILMAYDI. O'qish, eksport,
+  // chiqish, rozilik berish va hisobni o'chirish ochiq qoladi.
+  if (!req.principal.consentOk && req.method !== 'GET' && !CONSENT_FREE.has(`${req.method} ${req.routeOptions.url}`)) {
+    throw new DomainError('privacy_consent_required', 'Davom etish uchun maxfiylik siyosatiga rozilik bering.', 403);
+  }
 }
+
+const CONSENT_FREE = new Set([
+  'POST /v1/me/privacy-consent', 'POST /v1/auth/logout', 'POST /v1/auth/logout-others',
+  'POST /v1/auth/password', 'DELETE /v1/me', 'PUT /v1/consents',
+]);
 
 export function principal(req: FastifyRequest): Principal {
   if (!req.principal) throw new DomainError('forbidden', 'Autentifikatsiya talab qilinadi', 403);

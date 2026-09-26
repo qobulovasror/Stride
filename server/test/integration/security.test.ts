@@ -33,7 +33,7 @@ describe('MCP tokeni /v1 yuzasiga kira olmaydi', () => {
     const prop = await createProposal(pool, { userId: u.userId, timezone: 'Asia/Tashkent', origin: 'mcp' }, {
       planId, baseVersionId: planVersionId, title: 'T', summary: 'T',
       assumptions: [], evidenceClaimIds: [], sourceIds: [], scope: 'future_occurrences',
-      ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 45 } }],
+      ops: [{ op: 'update_action', stableKey: 'tez-yurish', fields: { durationMin: 25 } }],
       unverifiedClaims: [],
     });
 

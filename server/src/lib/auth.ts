@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { pool } from '../db/pool.js';
 import { tokenHash } from './crypto.js';
+import { PRIVACY_VERSION } from './privacy.js';
 import { DomainError, err } from '../domain/errors.js';
 
 export interface Principal {
@@ -12,6 +13,8 @@ export interface Principal {
   scopes: string[];
   /** RFC 8707 auditoriyasi; eski MCP tokenlarida bo'sh. */
   audience: string | null;
+  /** Joriy maxfiylik siyosatiga aniq rozilik berilgan (GDPR 9-modda). */
+  consentOk: boolean;
 }
 
 export const MCP_SCOPES = [
@@ -31,12 +34,13 @@ export function bearerOf(req: FastifyRequest): string | null {
 /** Foydalanuvchi faqat token orqali aniqlanadi. Argumentdagi user id hech qachon ishonchli emas. */
 export async function principalFromToken(token: string): Promise<Principal | null> {
   const r = await pool.query(
-    `select g.id, g.user_id, g.kind, g.client_id, g.scopes, g.audience, u.timezone
+    `select g.id, g.user_id, g.kind, g.client_id, g.scopes, g.audience, u.timezone,
+            (u.privacy_version = $2 and u.special_data_consent_at is not null) as consent_ok
        from access_grants g join users u on u.id = g.user_id
       where g.token_hash = $1 and g.revoked_at is null
         and (g.expires_at is null or g.expires_at > now())
         and u.deleted_at is null`,
-    [tokenHash(token)],
+    [tokenHash(token), PRIVACY_VERSION],
   );
   const row = r.rows[0];
   if (!row) return null;
@@ -46,7 +50,8 @@ export async function principalFromToken(token: string): Promise<Principal | nul
             expires_at = case when kind = 'mobile' then now() + make_interval(days => $2) else expires_at end
       where id = $1`, [row.id, MOBILE_TOKEN_DAYS],
   ).catch(() => {});
-  return { userId: row.user_id, timezone: row.timezone, kind: row.kind, grantId: row.id, clientId: row.client_id, scopes: row.scopes, audience: row.audience ?? null };
+  return { userId: row.user_id, timezone: row.timezone, kind: row.kind, grantId: row.id, clientId: row.client_id, scopes: row.scopes, audience: row.audience ?? null,
+    consentOk: row.consent_ok === true };
 }
 
 export async function requirePrincipal(req: FastifyRequest, kind?: Principal['kind']): Promise<Principal> {

@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { actionDefinitionInput, actionPatchFields, phaseInput, scheduleRule, stableKey, type PlanSnapshot } from './types.js';
+import {
+  actionDefinitionInput, actionPatchFields, phaseInput, scheduleRule, stableKey,
+  type ActionDefinitionInput, type PlanSnapshot,
+} from './types.js';
 import { err } from './errors.js';
 import { addDays, compareDate, isoWeekday, type IsoDate } from './dates.js';
 
@@ -53,6 +56,85 @@ function blocksSpiritualLoadChange(author: OpAuthor, domain: string, fields: Rec
   return ['plannedQuantity', 'durationMin', 'scheduleRule', 'domain'].some((k) => k in fields);
 }
 
+const norm = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Haftadagi sessiyalar soni (jadval yuklamasi). */
+function sessionsPerWeek(r: ActionDefinitionInput['scheduleRule']): number {
+  switch (r.kind) {
+    case 'daily': return 7;
+    case 'weekly': return r.days.length;
+    case 'interval': return 7 / r.everyDays;
+    case 'once': return 1;
+    case 'date_bound': return 7;
+  }
+}
+
+/** Mashq sohasidagi haftalik daqiqalar: davomiylik × haftadagi sessiyalar. */
+function weeklyExerciseMin(s: PlanSnapshot): number {
+  return s.actions
+    .filter((a) => a.domain === 'exercise')
+    .reduce((sum, a) => sum + (a.durationMin ?? 0) * sessionsPerWeek(a.scheduleRule), 0);
+}
+
+type Load = { sets?: number; reps?: number; weightKg?: number };
+/** Nomi bo'yicha (butun reja bo'ylab) eng katta qiymatlar — nomni boshqa amalga ko'chirish yordam bermaydi. */
+function exerciseLoads(s: PlanSnapshot): Map<string, Load> {
+  const out = new Map<string, Load>();
+  for (const a of s.actions) {
+    for (const e of a.plannedQuantity?.exercises ?? []) {
+      const cur = out.get(norm(e.name)) ?? {};
+      const max = (x?: number, y?: number) => (x === undefined ? y : y === undefined ? x : Math.max(x, y));
+      out.set(norm(e.name), { sets: max(cur.sets, e.sets), reps: max(cur.reps, e.reps), weightKg: max(cur.weightKg, e.weightKg) });
+    }
+  }
+  return out;
+}
+
+function mealPortions(s: PlanSnapshot): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const a of s.actions) {
+    for (const m of a.plannedQuantity?.meals ?? []) {
+      if (m.portion !== undefined) out.set(norm(m.name), Math.max(out.get(norm(m.name)) ?? 0, m.portion));
+    }
+  }
+  return out;
+}
+
+/**
+ * Xavfsiz progressiya: butun taklif qo'llangandan keyin ASL reja bilan solishtiriladi —
+ * bir nechta kichik op, jadvalga kun qo'shish, amalni o'chirib qayta qo'shish yoki mashqni
+ * boshqa amalga ko'chirish chegarani aylanib o'tolmaydi.
+ * - haftalik mashq daqiqalari: ≤ max(+10%, +30 daq);
+ * - mashq bo'yicha (nomi bo'yicha): yondashuv/takror/og'irlik ≤ max(+10%, +1 / +2 / +2.5 kg);
+ * - ovqat porsiyasi 20% dan ko'p kamaymaydi.
+ */
+function assertSafeProgression(before: PlanSnapshot, after: PlanSnapshot) {
+  const limit = (old: number, step: number) => Math.max(old * 1.1, old + step) + 1e-9;
+  const minBefore = weeklyExerciseMin(before), minAfter = weeklyExerciseMin(after);
+  if (minAfter > limit(minBefore, 30)) {
+    throw err.forbidden(`Haftalik mashq vaqti ${Math.round(minBefore)} → ${Math.round(minAfter)} daqiqa — AI yuklamani bir taklifda ~10% dan ko‘p oshira olmaydi`);
+  }
+  const oldLoads = exerciseLoads(before);
+  for (const [name, now] of exerciseLoads(after)) {
+    const prev = oldLoads.get(name);
+    if (!prev) continue; // yangi mashq: vaqt budjeti yuqorida cheklangan
+    for (const [field, label, step] of [['sets', 'yondashuv', 1], ['reps', 'takror', 2], ['weightKg', 'og‘irlik', 2.5]] as const) {
+      const o = prev[field], n = now[field];
+      if (n === undefined) continue;
+      // Oldin qiymat yo'q edi (masalan og'irliksiz) — AI uni o'zi qo'ya olmaydi.
+      if (o === undefined) throw err.forbidden(`${name}: ${label} qo‘shildi — AI yangi yuklama parametrini o‘zi kirita olmaydi`);
+      if (n > limit(o, step)) throw err.forbidden(`${name}: ${label} ${o} → ${n} — AI yuklamani bir taklifda ~10% dan ko‘p oshira olmaydi`);
+    }
+  }
+  const oldMeals = mealPortions(before);
+  for (const [name, portion] of mealPortions(after)) {
+    const prev = oldMeals.get(name);
+    if (prev !== undefined && portion < prev * 0.8 - 1e-9) {
+      throw err.forbidden(`${name} porsiyasi ${prev} → ${portion} — AI ovqatni keskin kamaytira olmaydi`);
+    }
+  }
+}
+
 export function applyOps(
   snapshot: PlanSnapshot,
   ops: PlanOp[],
@@ -101,6 +183,8 @@ export function applyOps(
         if (op.fields.phaseKey && !findPhase(op.fields.phaseKey)) throw err.notFound(`Bosqich ${op.fields.phaseKey}`);
         const fields = { ...op.fields };
         if (LLM_AUTHORS.includes(ctx.author)) {
+          // Soha — foydalanuvchi qarori: aks holda mashqni "other" qilib yuklama chegarasidan chiqarib bo'ladi.
+          if (fields.domain !== undefined && fields.domain !== a.domain) throw err.forbidden('AI amal sohasini o‘zgartira olmaydi');
           if (fields.whyForYou !== undefined) fields.whyIsAiGuess = true;
           else delete fields.whyIsAiGuess;
         }
@@ -125,6 +209,7 @@ export function applyOps(
     }
   }
 
+  if (LLM_AUTHORS.includes(ctx.author)) assertSafeProgression(snapshot, next);
   warnings.push(...detectConflicts(next, ctx.dailyCapacityMin));
   return { snapshot: next, warnings };
 }
