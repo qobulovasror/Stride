@@ -107,8 +107,8 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Holat |
 |---|---|---|
-| 9.1 | Serverda vaqtlar tartibi tekshiruvi | ⬜ |
-| 9.2 | Forma orqali kiritish (JSON o'rniga), hisoblash usuli tanlovi, barcha vaqtlar ro'yxatda | ⬜ |
+| 9.1 | Serverda vaqtlar tartibi tekshiruvi | ✅ |
+| 9.2 | Forma orqali kiritish (JSON o'rniga), hisoblash usuli tanlovi, barcha vaqtlar ro'yxatda | ✅ |
 
 ## P10. Sifat
 

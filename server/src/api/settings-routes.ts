@@ -6,6 +6,7 @@ import { isoDate, hhmm } from '../domain/types.js';
 import { err } from '../domain/errors.js';
 import { audit } from '../domain/proposal-service.js';
 import { CONSENT_SCOPES } from '../ai/consent.js';
+import { prayerOrderOk } from '../domain/prayer.js';
 
 export async function settingsRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authHook);
@@ -150,14 +151,23 @@ export async function settingsRoutes(app: FastifyInstance) {
     }).parse(req.body);
     const own = await pool.query('select id from prayer_schedules where id=$1 and user_id=$2', [body.scheduleId, p.userId]);
     if (!own.rows[0]) throw err.notFound('Jadval');
+    // Kun ichida tartib: bomdod < quyosh < peshin < asr < shom < xufton. Xato jadval eslatmani noto'g'ri vaqtga qo'yadi.
+    const bad = body.days.filter((d) => !prayerOrderOk(d)).map((d) => d.on);
+    if (bad.length) throw err.invalid('Namoz vaqtlari tartibi noto‘g‘ri (bomdod < quyosh < peshin < asr < shom < xufton)', { dates: bad.slice(0, 20) });
     let written = 0;
     for (const d of body.days) {
       await pool.query(
         `insert into prayer_times (user_id, schedule_id, on_date, fajr, sunrise, dhuhr, asr, maghrib, isha, entered_by)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         on conflict (user_id, on_date) do update set schedule_id=excluded.schedule_id, fajr=excluded.fajr,
-           sunrise=excluded.sunrise, dhuhr=excluded.dhuhr, asr=excluded.asr, maghrib=excluded.maghrib,
-           isha=excluded.isha, entered_by=excluded.entered_by`,
+         on conflict (user_id, on_date) do update set schedule_id=excluded.schedule_id,
+           -- Qo'lda tuzatishda faqat kiritilgan vaqtlar almashadi; import butun kunni yangilaydi.
+           fajr=case when excluded.entered_by='user' then coalesce(excluded.fajr, prayer_times.fajr) else excluded.fajr end,
+           sunrise=case when excluded.entered_by='user' then coalesce(excluded.sunrise, prayer_times.sunrise) else excluded.sunrise end,
+           dhuhr=case when excluded.entered_by='user' then coalesce(excluded.dhuhr, prayer_times.dhuhr) else excluded.dhuhr end,
+           asr=case when excluded.entered_by='user' then coalesce(excluded.asr, prayer_times.asr) else excluded.asr end,
+           maghrib=case when excluded.entered_by='user' then coalesce(excluded.maghrib, prayer_times.maghrib) else excluded.maghrib end,
+           isha=case when excluded.entered_by='user' then coalesce(excluded.isha, prayer_times.isha) else excluded.isha end,
+           entered_by=excluded.entered_by`,
         [p.userId, body.scheduleId, d.on, d.fajr ?? null, d.sunrise ?? null, d.dhuhr ?? null, d.asr ?? null,
          d.maghrib ?? null, d.isha ?? null, body.enteredBy],
       );
