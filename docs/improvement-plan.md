@@ -114,10 +114,10 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Holat |
 |---|---|---|
-| 10.1 | Yangi server testlari: OAuth salbiy holatlar, rate limit, timezone, cross-user REST, eksport/o'chirish | ⬜ |
+| 10.1 | Yangi server testlari: OAuth salbiy holatlar, rate limit, timezone, cross-user REST, eksport/o'chirish | ✅ |
 | 10.2 | Haftalik ustunlar grafigiga legenda (WCAG 1.4.1); qiyinlik chiplari semantikasi | ✅ |
-| 10.3 | Mobil widget testlari: Session, Proposal, Results | ⬜ |
-| 10.4 | l10n: qotirilgan matnlarni `S` ga ko'chirish (eng ko'p ishlatiladigan ekranlardan) | ⬜ |
+| 10.3 | Mobil widget testlari: Session, Proposal, Results | ⚠️ Proposal va Results widget testlari; Session oqimi unit testlarda (qoralama, outbox, busy) — to‘liq widget testi SQLite bilan keyingi qadam |
+| 10.4 | l10n: qotirilgan matnlarni `S` ga ko'chirish (eng ko'p ishlatiladigan ekranlardan) | ⚠️ Bugun va Sessiya ekranlari ko‘chirildi; qolgan ekranlar bosqichma-bosqich (ARB/gen-l10n keyin) |
 
 ## Kiritilmagan (ataylab)
 

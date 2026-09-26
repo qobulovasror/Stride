@@ -136,12 +136,12 @@ class _Body extends ConsumerWidget {
               FilledButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen())),
                 icon: const Icon(Icons.upload_file_outlined, size: 18),
-                label: const Text('Reja kiritish'),
+                label: const Text(S.importPlanCta),
               ),
               const SizedBox(height: Space.sm),
               TextButton(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ManualPlanScreen())),
-                child: const Text('Qo‘lda reja tuzish'),
+                child: const Text(S.manualPlanCta),
               ),
             ]),
           )
@@ -152,7 +152,7 @@ class _Body extends ConsumerWidget {
             child: Row(children: [
               Icon(Icons.check_circle_outline, color: context.c.accent),
               const SizedBox(width: Space.md),
-              Expanded(child: Text('Bugungi rejalangan amallar yakunlandi.',
+              Expanded(child: Text(S.todayAllDone,
                   style: Theme.of(context).textTheme.bodyLarge)),
             ]),
           ),
@@ -212,11 +212,11 @@ class _NextActionCard extends ConsumerWidget {
         // "Agar–unda" signali vaqt bilan birga ko'rinadi — amal odatga bog'lanadi.
         if (o.cue != null && o.cue!.isNotEmpty) ...[
           const SizedBox(height: Space.sm),
-          _InlineNote(icon: Icons.link, label: 'Qachon', text: o.cue!),
+          _InlineNote(icon: Icons.link, label: S.cueLabel, text: o.cue!),
         ],
         if (minimal) ...[
           const SizedBox(height: Space.sm),
-          _InlineNote(icon: Icons.bolt_outlined, label: 'Bugun yengil variant', text: o.minimalVariant!),
+          _InlineNote(icon: Icons.bolt_outlined, label: S.todayMinimal, text: o.minimalVariant!),
         ],
         if (o.purpose != null) ...[
           const SizedBox(height: Space.sm),
@@ -386,7 +386,7 @@ class _FailedBanner extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${S.failedTitle}: $count', style: Theme.of(context).textTheme.labelLarge),
-              Text('Ko\u2018rish va tuzatish', style: Theme.of(context).textTheme.bodyMedium),
+              Text(S.reviewAndFix, style: Theme.of(context).textTheme.bodyMedium),
             ]),
           ),
           Icon(Icons.chevron_right, color: context.c.textSecondary),

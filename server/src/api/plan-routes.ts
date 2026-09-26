@@ -90,6 +90,8 @@ export async function planRoutes(app: FastifyInstance) {
          from plan_versions v join plans pl on pl.id = v.plan_id
         where v.plan_id=$1 and v.user_id=$2 order by v.version_no desc`, [id, p.userId],
     );
+    // Begona reja uchun bo'sh ro'yxat emas, boshqa yo'llar kabi 404: mavjudligi ham oshkor bo'lmaydi.
+    if (!r.rows.length) throw err.notFound('Reja');
     return { versions: r.rows };
   });
 

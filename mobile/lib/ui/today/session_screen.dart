@@ -102,11 +102,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.sm),
-            child: Text('Nima xalaqit berdi? (ixtiyoriy)'),
+            child: Text(S.skipWhy),
           ),
           for (final r in skipReasons.entries)
             ListTile(title: Text(r.value), onTap: () => Navigator.pop(ctx, r.key)),
-          ListTile(title: const Text('Aytmayman'), onTap: () => Navigator.pop(ctx, '')),
+          ListTile(title: const Text(S.skipNoReason), onTap: () => Navigator.pop(ctx, '')),
         ]),
       ),
     );
@@ -115,12 +115,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   }
 
   static const skipReasons = {
-    'time': 'Vaqt yetmadi',
-    'fatigue': 'Charchoq yoki uyqusizlik',
-    'pain': 'Og‘riq yoki kasallik',
-    'motivation': 'Xohish bo‘lmadi',
-    'environment': 'Sharoit yoki jihoz yo‘q',
-    'forgot': 'Esdan chiqdi',
+    'time': S.skipTime,
+    'fatigue': S.skipFatigue,
+    'pain': S.skipPain,
+    'motivation': S.skipMotivation,
+    'environment': S.skipEnvironment,
+    'forgot': S.skipForgot,
   };
 
   Future<void> _finish(String status, {String? skipReason}) async {
@@ -241,7 +241,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ),
             const SizedBox(height: Space.sm),
             Text(
-              'Chiqib ketsangiz ham sessiya saqlanadi va keyin davom ettiriladi.',
+              S.sessionAutosave,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -315,7 +315,7 @@ class _ExerciseBody extends StatelessWidget {
         const SizedBox(height: Space.sm),
       ],
       if (planned.isEmpty)
-        StrideCard(child: Text('Mashq miqdori rejada ko‘rsatilmagan. Natijani izohda yozishingiz mumkin.', style: t.bodyLarge)),
+        StrideCard(child: Text(S.noExerciseQuantity, style: t.bodyLarge)),
       if (restLeft > 0) ...[
         const SizedBox(height: Space.sm),
         StrideCard(
@@ -390,7 +390,7 @@ class _ExerciseCardState extends State<_ExerciseCard> {
             child: TextField(
               controller: _reps,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Takror', isDense: true),
+              decoration: const InputDecoration(labelText: S.reps, isDense: true),
             ),
           ),
           const SizedBox(width: Space.sm),
@@ -419,7 +419,7 @@ class _ExerciseCardState extends State<_ExerciseCard> {
             const SizedBox(width: Space.sm),
             IconButton.outlined(
               onPressed: widget.onRemoveLast,
-              tooltip: 'Oxirgi yondashuvni o‘chirish',
+              tooltip: S.removeLastSet,
               constraints: const BoxConstraints(minWidth: Space.minTarget, minHeight: Space.minTarget),
               icon: const Icon(Icons.undo),
             ),
@@ -461,13 +461,13 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
     final start = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 23, minute: 0),
-      helpText: 'Uyquga yotgan vaqt',
+      helpText: S.sleepBedtime,
     );
     if (start == null || !mounted) return;
     final end = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 6, minute: 30),
-      helpText: 'Uyg‘ongan vaqt',
+      helpText: S.sleepWake,
     );
     if (end == null) return;
     var startAt = DateTime(now.year, now.month, now.day, start.hour, start.minute);
@@ -485,9 +485,9 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
     final total = segments.fold<int>(0, (s, x) => s + x.end.difference(x.start).inMinutes);
     return StrideCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Uyqu bo‘laklari', style: t.titleMedium),
+        Text(S.sleepSegments, style: t.titleMedium),
         const SizedBox(height: Space.xs),
-        Text('Bomdod uchun uyg‘onish bo‘lsa, ikkinchi bo‘lak qo‘shing.', style: t.bodyMedium),
+        Text(S.sleepSecondHint, style: t.bodyMedium),
         const SizedBox(height: Space.md),
         for (final s in segments)
           Padding(
@@ -506,7 +506,7 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
         OutlinedButton.icon(
           onPressed: _addSegment,
           icon: const Icon(Icons.add, size: 18),
-          label: const Text('Bo‘lak qo‘shish'),
+          label: const Text(S.sleepAddSegment),
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(Space.minTarget)),
         ),
         if (segments.isNotEmpty) ...[
@@ -520,14 +520,14 @@ class _SleepBodyState extends ConsumerState<_SleepBody> {
                 }
                 if (mounted) _setSegments(const []);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Uyqu qaydi saqlandi')));
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(S.sleepSaved)));
                 }
               } finally {
                 if (mounted) setState(() => _saving = false);
               }
             },
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(Space.minTarget)),
-            child: const Text('Uyqu qaydini saqlash'),
+            child: const Text(S.sleepSave),
           ),
         ],
       ]),
@@ -567,7 +567,7 @@ class _NutritionBodyState extends State<_NutritionBody> {
         Text('Ovqat', style: t.titleMedium),
         const SizedBox(height: Space.sm),
         if (list.isEmpty)
-          Text('Rejada taom ko‘rsatilmagan.', style: t.bodyMedium)
+          Text(S.noMeals, style: t.bodyMedium)
         else
           for (final m in list)
             CheckboxListTile(
@@ -588,7 +588,7 @@ class _NutritionBodyState extends State<_NutritionBody> {
         const SizedBox(height: Space.sm),
         TextField(
           controller: _substitute,
-          decoration: const InputDecoration(labelText: 'Mos almashtirish (ixtiyoriy)', isDense: true),
+          decoration: const InputDecoration(labelText: S.mealSubstitute, isDense: true),
           onSubmitted: (v) {
             if (v.trim().isEmpty) return;
             widget.onChanged(widget.draft.copyWith(sets: [...widget.draft.sets, {'substitute': v.trim()}]));
@@ -618,7 +618,7 @@ class _SpiritualBody extends StatelessWidget {
         ],
         const SizedBox(height: Space.md),
         if (occurrence.howSteps.isEmpty)
-          Text('Yo‘riqnoma kiritilmagan.', style: t.bodyMedium)
+          Text(S.noInstructions, style: t.bodyMedium)
         else
           for (final s in occurrence.howSteps)
             Padding(
@@ -626,7 +626,7 @@ class _SpiritualBody extends StatelessWidget {
               child: Text('• ${s['text']}', style: t.bodyLarge),
             ),
         const SizedBox(height: Space.md),
-        Text('Qayd ixtiyoriy. Ball yoki musobaqa yo‘q.', style: t.bodyMedium),
+        Text(S.spiritualNote, style: t.bodyMedium),
       ]),
     );
   }
@@ -640,7 +640,7 @@ class _GenericBody extends StatelessWidget {
   Widget build(BuildContext context) => StrideCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (occurrence.howSteps.isEmpty)
-            Text('Qadamlar kiritilmagan.', style: Theme.of(context).textTheme.bodyMedium)
+            Text(S.noSteps, style: Theme.of(context).textTheme.bodyMedium)
           else
             for (final s in occurrence.howSteps)
               Padding(
@@ -657,7 +657,7 @@ class _DifficultyPicker extends StatelessWidget {
   final ValueChanged<int?> onChanged;
 
   /// Shkala ma'nosi yozilgan: 1 = juda oson … 5 = juda qiyin (raqamning o'zi ma'no bermaydi).
-  static const labels = ['', 'Juda oson', 'Oson', 'O‘rtacha', 'Qiyin', 'Juda qiyin'];
+  static const labels = S.difficultyLabels;
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

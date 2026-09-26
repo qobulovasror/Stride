@@ -164,14 +164,14 @@ faqat `https`. Debug build'da emulator va lokal tarmoq uchun `http` ham ishlaydi
 # Server: unit + integratsiya (Postgres kerak)
 cd server
 npm run typecheck
-npm test                       # 74 test
+npm test                       # 217 test
 npm run test:unit              # faqat domen qoidalari
 npm run test:integration       # DB/API/sync/MCP
 
 # Mobil
 cd ../mobile
 flutter analyze
-flutter test                   # 31 test (kontrast, lokal baza, UI oqimlari)
+flutter test                   # 77 test (xavfsizlik, offline, kontrast, UI oqimlari)
 ```
 
 Testlar `stride_test` bazasidan foydalanadi va har yurishda uni tozalaydi.

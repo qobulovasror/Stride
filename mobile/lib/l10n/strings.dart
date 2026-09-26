@@ -1,5 +1,5 @@
-/// O'zbekcha matnlar bir joyda. Keyingi lokalizatsiya uchun shu xarita
-/// `.arb` fayllariga ko'chiriladi; UI da matn qotirilmaydi.
+/// O'zbekcha matnlar bir joyda; keyingi lokalizatsiyada `.arb` ga ko'chiriladi.
+/// Asosiy oqim (Bugun, Sessiya) to'liq shu yerda; qolgan ekranlar bosqichma-bosqich ko'chiriladi.
 class S {
   // Navigatsiya
   static const today = 'Bugun';
@@ -176,6 +176,39 @@ class S {
   static const welcomeBody =
       'Maqsad, bosqich va bugungi amal bir joyda. Har bir amal qanday bajarilishi, nega kerakligi va qayerdan kelgani saqlanadi.';
   static const seeSample = 'Namunani ko‘rish';
+
+  // Bugun va sessiya
+  static const importPlanCta = 'Reja kiritish';
+  static const manualPlanCta = 'Qo‘lda reja tuzish';
+  static const todayAllDone = 'Bugungi rejalangan amallar yakunlandi.';
+  static const todayMinimal = 'Bugun yengil variant';
+  static const cueLabel = 'Qachon';
+  static const reviewAndFix = 'Ko‘rish va tuzatish';
+  static const skipWhy = 'Nima xalaqit berdi? (ixtiyoriy)';
+  static const skipNoReason = 'Aytmayman';
+  static const skipTime = 'Vaqt yetmadi';
+  static const skipFatigue = 'Charchoq yoki uyqusizlik';
+  static const skipPain = 'Og‘riq yoki kasallik';
+  static const skipMotivation = 'Xohish bo‘lmadi';
+  static const skipEnvironment = 'Sharoit yoki jihoz yo‘q';
+  static const skipForgot = 'Esdan chiqdi';
+  static const sessionAutosave = 'Chiqib ketsangiz ham sessiya saqlanadi va keyin davom ettiriladi.';
+  static const noExerciseQuantity = 'Mashq miqdori rejada ko‘rsatilmagan. Natijani izohda yozishingiz mumkin.';
+  static const removeLastSet = 'Oxirgi yondashuvni o‘chirish';
+  static const sleepBedtime = 'Uyquga yotgan vaqt';
+  static const sleepWake = 'Uyg‘ongan vaqt';
+  static const sleepSegments = 'Uyqu bo‘laklari';
+  static const sleepSecondHint = 'Bomdod uchun uyg‘onish bo‘lsa, ikkinchi bo‘lak qo‘shing.';
+  static const sleepAddSegment = 'Bo‘lak qo‘shish';
+  static const sleepSaved = 'Uyqu qaydi saqlandi';
+  static const sleepSave = 'Uyqu qaydini saqlash';
+  static const noMeals = 'Rejada taom ko‘rsatilmagan.';
+  static const mealSubstitute = 'Mos almashtirish (ixtiyoriy)';
+  static const noInstructions = 'Yo‘riqnoma kiritilmagan.';
+  static const spiritualNote = 'Qayd ixtiyoriy. Ball yoki musobaqa yo‘q.';
+  static const noSteps = 'Qadamlar kiritilmagan.';
+  static const reps = 'Takror';
+  static const difficultyLabels = ['', 'Juda oson', 'Oson', 'O‘rtacha', 'Qiyin', 'Juda qiyin'];
 
   static String statusLabel(String status) => switch (status) {
         'done' => done,
