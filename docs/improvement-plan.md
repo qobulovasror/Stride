@@ -163,9 +163,9 @@ Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → ko
 
 | # | Ish | Holat |
 |---|---|---|
-| 15.1 | O'lchovlar trend grafigi (nuqtalar + chiziq, matnli xulosa) | ⬜ |
-| 15.2 | Haftalik sharhdan keyin "Rejani moslaymi?" (AI taklif so'rash) — Amershi G3/G4 | ⬜ |
-| 15.3 | Onboarding / bo'sh holatda namuna rejani sinash (ilova ichidagi namuna JSON) | ⬜ |
+| 15.1 | O'lchovlar trend grafigi (nuqtalar + chiziq, matnli xulosa) | ✅ |
+| 15.2 | Haftalik sharhdan keyin "Rejani moslaymi?" (AI taklif so'rash) — Amershi G3/G4 | ✅ |
+| 15.3 | Onboarding / bo'sh holatda namuna rejani sinash (ilova ichidagi namuna JSON) | ✅ |
 
 ## P16. Backlog ekranlari
 

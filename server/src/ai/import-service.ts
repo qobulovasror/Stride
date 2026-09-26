@@ -74,8 +74,10 @@ export async function startImport(args: StartImportArgs) {
   }
 
   const docId = existingDoc.rows[0]?.id ?? (await pool.query(
+    // Bir vaqtdagi ikki bir xil import 500 bermasin: mavjud hujjat qaytadi.
     `insert into raw_documents (user_id, content, content_hash, mime, source_label)
-     values ($1,$2,$3,$4,$5) returning id`,
+     values ($1,$2,$3,$4,$5)
+     on conflict (user_id, content_hash) do update set content_hash = excluded.content_hash returning id`,
     [args.userId, args.content, hash, args.mime, args.sourceLabel ?? null],
   )).rows[0].id as string;
 

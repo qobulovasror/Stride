@@ -72,9 +72,9 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # Namuna reja (CC0-1.0, sun'iy ma'lumot) — bo'sh holatda sinab ko'rish uchun.
+  assets:
+    - assets/samples/namuna-reja.json
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

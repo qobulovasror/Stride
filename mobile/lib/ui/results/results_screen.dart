@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/strings.dart';
@@ -153,10 +154,18 @@ class _StatsBody extends StatelessWidget {
                 const SizedBox(height: Space.xs),
                 Text(
                   m['trendAvailable'] == true
-                      ? '${(m['points'] as List).length} ta qayd'
+                      ? measurementSummary(m)
                       : 'Trend uchun qayd kam (${(m['points'] as List).length} ta)',
                   style: t.bodyMedium,
                 ),
+                if (m['trendAvailable'] == true) ...[
+                  const SizedBox(height: Space.sm),
+                  _Sparkline(values: [
+                    for (final p in (m['points'] as List))
+                      if ((p as Map)['value'] is num) (p['value'] as num).toDouble(),
+                  ],
+                      label: measurementSummary(m)),
+                ],
               ]),
             ),
           ),
@@ -216,6 +225,66 @@ class _ConsistencyCard extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// "Birinchi 72 → oxirgi 70.5 kg (−1.5)" — grafikni o'qiy olmaydiganlar uchun ham tushunarli.
+String measurementSummary(Map m) {
+  final pts = [
+    for (final p in (m['points'] as List))
+      if ((p as Map)['value'] is num) (p['value'] as num).toDouble(),
+  ];
+  if (pts.isEmpty) return 'Qayd yo‘q';
+  String f(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+  final d = pts.last - pts.first;
+  return '${pts.length} ta qayd · birinchi ${f(pts.first)} → oxirgi ${f(pts.last)} ${m['unit']} '
+      '(${d > 0 ? '+' : d < 0 ? '−' : '±'}${f(d.abs())})';
+}
+
+/// Oddiy trend chizig'i: o'q va raqamlar matnda, grafik faqat shaklni ko'rsatadi.
+class _Sparkline extends StatelessWidget {
+  const _Sparkline({required this.values, required this.label});
+  final List<double> values;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: SizedBox(
+          height: 56,
+          width: double.infinity,
+          child: CustomPaint(painter: _SparkPainter(values, context.c.accent, context.c.outline)),
+        ),
+      );
+}
+
+class _SparkPainter extends CustomPainter {
+  _SparkPainter(this.values, this.color, this.base);
+  final List<double> values;
+  final Color color, base;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final lo = values.reduce((a, b) => a < b ? a : b), hi = values.reduce((a, b) => a > b ? a : b);
+    final span = (hi - lo).abs() < 1e-9 ? 1.0 : hi - lo;
+    Offset at(int i) => Offset(
+          size.width * i / (values.length - 1),
+          size.height - 4 - (values[i] - lo) / span * (size.height - 8),
+        );
+    canvas.drawLine(Offset(0, size.height - 1), Offset(size.width, size.height - 1), Paint()..color = base);
+    final path = Path()..moveTo(at(0).dx, at(0).dy);
+    for (var i = 1; i < values.length; i++) {
+      path.lineTo(at(i).dx, at(i).dy);
+    }
+    canvas.drawPath(path, Paint()..color = color..strokeWidth = 2..style = PaintingStyle.stroke);
+    for (var i = 0; i < values.length; i++) {
+      canvas.drawCircle(at(i), 3, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SparkPainter old) => !listEquals(old.values, values) || old.color != color;
 }
 
 /// WCAG 1.4.1: ustun ranglari ma'nosi matn bilan ham yozilgan.

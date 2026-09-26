@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../data/api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../domain/models.dart';
@@ -6,6 +8,7 @@ import '../../l10n/strings.dart';
 import '../../state/providers.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
+import '../plan/import_review_screen.dart';
 import '../plan/import_screen.dart';
 import '../plan/manual_plan_screen.dart';
 import '../settings/settings_screen.dart';
@@ -143,6 +146,7 @@ class _Body extends ConsumerWidget {
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ManualPlanScreen())),
                 child: const Text(S.manualPlanCta),
               ),
+              const _SampleButton(),
             ]),
           )
         else if (next != null)
@@ -174,6 +178,50 @@ class _Body extends ConsumerWidget {
         ],
       ]),
     );
+  }
+}
+
+/// Ilova ichidagi namuna rejani import qiladi — foydalanuvchi tekshirib, xohlasa faollashtiradi.
+/// Faqat hali birorta reja bo'lmaganda ko'rinadi (haqiqiy reja bilan aralashmasin).
+class _SampleButton extends ConsumerStatefulWidget {
+  const _SampleButton();
+
+  @override
+  ConsumerState<_SampleButton> createState() => _SampleButtonState();
+}
+
+class _SampleButtonState extends ConsumerState<_SampleButton> {
+  bool _busy = false;
+
+  Future<void> _try() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final container = ProviderScope.containerOf(context);
+    try {
+      final content = await rootBundle.loadString('assets/samples/namuna-reja.json');
+      final res = await container.read(repositoryProvider).startImport(content, 'application/json', label: 'Namuna reja');
+      if (res['duplicate'] == true && res['status'] == 'activated') {
+        messenger.showSnackBar(const SnackBar(content: Text('Namuna reja allaqachon faollashtirilgan.')));
+        return;
+      }
+      await nav.push(MaterialPageRoute(builder: (_) => ImportReviewScreen(importId: '${res['importId']}')));
+      container.invalidate(plansProvider);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.isOffline ? '${S.offline}. Namuna uchun tarmoq kerak.' : e.message)));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text(S.errorGeneric)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPlans = ref.watch(plansProvider).valueOrNull?.isNotEmpty ?? true;
+    if (hasPlans) return const SizedBox.shrink();
+    return TextButton(onPressed: _busy ? null : _try, child: const Text(S.trySample));
   }
 }
 

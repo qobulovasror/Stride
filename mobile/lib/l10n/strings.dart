@@ -180,6 +180,7 @@ class S {
   // Bugun va sessiya
   static const importPlanCta = 'Reja kiritish';
   static const manualPlanCta = 'Qo‘lda reja tuzish';
+  static const trySample = 'Namuna rejani sinab ko‘rish';
   static const todayAllDone = 'Bugungi rejalangan amallar yakunlandi.';
   static const todayMinimal = 'Bugun yengil variant';
   static const cueLabel = 'Qachon';
