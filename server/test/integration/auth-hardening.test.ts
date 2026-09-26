@@ -213,3 +213,41 @@ describe('Chegara va sarlavhalar', () => {
     expect(r.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
+
+describe('Operatsion (P3)', () => {
+  it('/health/ready DB ni tekshiradi', async () => {
+    const a = await testApp();
+    const r = await a.inject({ method: 'GET', url: '/health/ready' });
+    expect(r.json()).toEqual({ ok: true, db: true });
+  });
+
+  it('hisob o‘chirilganda audit izi saqlanadi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const r = await a.inject({ method: 'DELETE', url: '/v1/me', headers: auth(u), payload: { confirm: 'DELETE' } });
+    expect(r.statusCode).toBe(200);
+    const log = await pool.query(`select user_id from audit_log where action='account.delete' and entity_id=$1`, [u.userId]);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0].user_id).toBeNull();
+  });
+
+  it('sessiyalar oralig‘i cheklangan', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const big = await a.inject({ method: 'GET', url: '/v1/occurrences?from=2020-01-01&to=2026-01-01', headers: auth(u) });
+    expect(big.statusCode).toBe(400);
+    const back = await a.inject({ method: 'GET', url: '/v1/occurrences?from=2026-02-01&to=2026-01-01', headers: auth(u) });
+    expect(back.statusCode).toBe(400);
+  });
+});
+
+describe('Sinxron tortish kursori', () => {
+  it('kesilmagan javobda nextSince yo‘q, eski since ham qabul qilinadi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const r = await a.inject({ method: 'GET', url: '/v1/sync/pull?since=2000-01-01T00:00:00.000Z', headers: auth(u) });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().truncated).toBe(false);
+    expect(r.json().nextSince).toBeNull();
+  });
+});

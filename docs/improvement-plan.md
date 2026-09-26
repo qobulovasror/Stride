@@ -40,15 +40,15 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Mezon | Holat |
 |---|---|---|---|
-| 3.1 | Pool `on('error')`, `statement_timeout`, ulanish timeout | 12-Factor IX | ⬜ |
-| 3.2 | Migratsiyaga advisory lock | Ko'p nusxada poyga | ⬜ |
-| 3.3 | `/health/ready` DB tekshiruvi | Readiness | ⬜ |
-| 3.4 | Yetishmagan indekslar migratsiyasi | Unumdorlik | ⬜ |
-| 3.5 | `sync/pull` va `/occurrences` oralig'i cheklansin | API4 | ⬜ |
-| 3.6 | `audit_log` hisob o'chirilganda saqlansin (`set null`) | ASVS 7 | ⬜ |
-| 3.7 | `proposal-service` dagi rollback bo'ladigan `stale` yozuvi tuzatilsin; o'lik kod | Kod sifati | ⬜ |
-| 3.8 | Dockerfile, `.dockerignore`, CI (GitHub Actions: typecheck + test + flutter analyze) | 12-Factor, DORA | ⬜ |
-| 3.9 | Zaxira (backup/restore) yo'riqnomasi `docs/operations.md` | Operatsion | ⬜ |
+| 3.1 | Pool `on('error')`, `statement_timeout`, ulanish timeout | 12-Factor IX | ✅ |
+| 3.2 | Migratsiyaga advisory lock | Ko'p nusxada poyga | ✅ |
+| 3.3 | `/health/ready` DB tekshiruvi | Readiness | ✅ |
+| 3.4 | Yetishmagan indekslar migratsiyasi | Unumdorlik | ✅ |
+| 3.5 | `sync/pull` va `/occurrences` oralig'i cheklansin | API4 | ✅ |
+| 3.6 | `audit_log` hisob o'chirilganda saqlansin (`set null`) | ASVS 7 | ✅ |
+| 3.7 | `proposal-service` dagi rollback bo'ladigan `stale` yozuvi tuzatilsin; o'lik kod | Kod sifati | ✅ |
+| 3.8 | Dockerfile, `.dockerignore`, CI (GitHub Actions: typecheck + test + flutter analyze) | 12-Factor, DORA | ✅ |
+| 3.9 | Zaxira (backup/restore) yo'riqnomasi `docs/operations.md` | Operatsion | ✅ |
 
 ## P4. Mobil xavfsizlik (MASVS)
 

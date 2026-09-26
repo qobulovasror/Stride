@@ -14,6 +14,7 @@ import { settingsRoutes } from './api/settings-routes.js';
 import { oauthRoutes } from './api/oauth-routes.js';
 import { mcpRoutes } from './mcp/server.js';
 import { aiStatus } from './ai/index.js';
+import { pool } from './db/pool.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -40,6 +41,15 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Ochiq yo'l: muhit va model nomi oshkor qilinmaydi (batafsili `/v1/ai/status` da, token bilan).
   app.get('/health', async () => ({ ok: true, ai: { available: aiStatus().available } }));
+  // Readiness: DB ga ulanib bo'lmasa 503 — load balancer trafikni bu nusxaga yubormaydi.
+  app.get('/health/ready', async (_req, reply) => {
+    try {
+      await pool.query('select 1');
+      return { ok: true, db: true };
+    } catch {
+      return reply.status(503).send({ ok: false, db: false });
+    }
+  });
 
   await app.register(authRoutes);
   await app.register(planRoutes);

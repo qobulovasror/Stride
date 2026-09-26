@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool, tx, type Db } from '../db/pool.js';
 import { createVersion, diffSnapshots, loadSnapshot, regenerateOccurrences } from '../db/plan-repo.js';
 import { applyOps, normalizeEffectiveFrom, planOps, type OpAuthor, type PlanOp, type Warning } from './plan-ops.js';
-import { err } from './errors.js';
+import { DomainError, err } from './errors.js';
 import { isoDate } from './types.js';
 import { opsToOverrides } from './occurrence-override.js';
 import { todayIn, type IsoDate } from './dates.js';
@@ -170,10 +170,8 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
       [prop.plan_id, ctx.userId]);
     if (!planRow.rows[0]) throw err.notFound('Reja');
     const current = planRow.rows[0].current_version_id as string;
-    if (current !== prop.base_version_id) {
-      await c.query('update change_proposals set status=$2 where id = $1', [prop.id, 'stale']);
-      throw err.stalePlan(prop.base_version_id, current);
-    }
+    // `stale` belgisi tranzaksiya TASHQARISIDA yoziladi (pastdagi `catch`): bu yerda yozilsa rollback o'chirib yuboradi.
+    if (current !== prop.base_version_id) throw err.stalePlan(prop.base_version_id, current);
 
     const before = await loadSnapshot(c, prop.plan_id, prop.base_version_id);
     // Bazadagi operatsiyalar ham qayta validatsiyadan o'tadi.
@@ -283,6 +281,14 @@ export async function decideProposal(ctx: { userId: string; timezone: string; ac
       ).catch(() => {});
     }
     return out;
+  }, async (e) => {
+    if (e instanceof DomainError && e.code === 'stale_plan_version') {
+      await pool.query(
+        `update change_proposals set status='stale' where id=$1 and user_id=$2 and status='pending'`,
+        [input.proposalId, ctx.userId],
+      ).catch(() => {});
+    }
+    throw e;
   });
 }
 

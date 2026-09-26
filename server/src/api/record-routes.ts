@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool, tx } from '../db/pool.js';
 import { authHook, principal } from './util.js';
 import { isoDate } from '../domain/types.js';
-import { addDays, todayIn } from '../domain/dates.js';
+import { addDays, diffDays, todayIn } from '../domain/dates.js';
 import { attributeSleepDate } from '../domain/sleep.js';
 import { err } from '../domain/errors.js';
 import { loadMeasurements, loadOccurrenceRecords, loadSleepSummary } from '../db/stats-repo.js';
@@ -62,6 +62,15 @@ const OCCURRENCE_SELECT = `
     from scheduled_occurrences o
     left join action_definitions a on a.plan_version_id = o.plan_version_id and a.stable_key = o.action_stable_key`;
 
+const MAX_RANGE_DAYS = 400;
+const PULL_LIMIT = 5000;
+
+function assertRange(from: string, to: string) {
+  const days = diffDays(to, from);
+  if (days < 0) throw err.invalid('`to` sanasi `from` dan oldin');
+  if (days > MAX_RANGE_DAYS) throw err.invalid(`Oraliq ${MAX_RANGE_DAYS} kundan oshmasin`);
+}
+
 export async function recordRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authHook);
 
@@ -85,6 +94,7 @@ export async function recordRoutes(app: FastifyInstance) {
   app.get('/v1/occurrences', async (req) => {
     const p = principal(req);
     const q = z.object({ from: isoDate, to: isoDate, planId: z.uuid().optional() }).parse(req.query);
+    assertRange(q.from, q.to);
     await ensureHorizon(pool, { userId: p.userId, today: todayIn(p.timezone), planId: q.planId });
     const r = await pool.query(
       `${OCCURRENCE_SELECT}
@@ -239,12 +249,25 @@ export async function recordRoutes(app: FastifyInstance) {
     const p = principal(req);
     const q = z.object({ since: z.iso.datetime().optional() }).parse(req.query);
     const since = q.since ?? '1970-01-01T00:00:00.000Z';
-    const plans = await pool.query('select * from plans where user_id=$1 and updated_at > $2', [p.userId, since]);
-    const occ = await pool.query('select * from scheduled_occurrences where user_id=$1 and updated_at > $2', [p.userId, since]);
-    const props = await pool.query('select id, plan_id, title, summary, status, scope, effective_from, created_at from change_proposals where user_id=$1 and created_at > $2', [p.userId, since]);
+    const asOf = new Date().toISOString();
+    // Bitta javob PULL_LIMIT qatordan oshmaydi (API4). Kesilsa, `nextSince` bilan davom ettiriladi —
+    // `serverDataAsOf` kursor sifatida ishlatilsa qolgan qatorlar yo'qolardi.
+    const plans = await pool.query('select * from plans where user_id=$1 and updated_at > $2 order by updated_at limit $3', [p.userId, since, PULL_LIMIT]);
+    const occ = await pool.query('select * from scheduled_occurrences where user_id=$1 and updated_at > $2 order by updated_at limit $3', [p.userId, since, PULL_LIMIT]);
+    const props = await pool.query('select id, plan_id, title, summary, status, scope, effective_from, created_at from change_proposals where user_id=$1 and created_at > $2 order by created_at limit $3', [p.userId, since, PULL_LIMIT]);
+    const cuts = [
+      plans.rows.length === PULL_LIMIT ? plans.rows.at(-1)!.updated_at : null,
+      occ.rows.length === PULL_LIMIT ? occ.rows.at(-1)!.updated_at : null,
+      props.rows.length === PULL_LIMIT ? props.rows.at(-1)!.created_at : null,
+    ].filter((d): d is Date => d !== null);
+    // Eng erta kesilgan joydan davom etiladi; boshqa ro'yxatlardagi takror qatorlar idempotent.
+    const nextSince = cuts.length ? new Date(Math.min(...cuts.map((d) => d.getTime()))).toISOString() : null;
     await pool.query(`insert into sync_state (user_id, last_pull_at) values ($1, now())
                       on conflict (user_id) do update set last_pull_at=now()`, [p.userId]);
-    return { serverDataAsOf: new Date().toISOString(), plans: plans.rows, occurrences: occ.rows, proposals: props.rows };
+    return {
+      serverDataAsOf: asOf, truncated: nextSince !== null, nextSince,
+      plans: plans.rows, occurrences: occ.rows, proposals: props.rows,
+    };
   });
 
   app.get('/v1/stats/summary', async (req) => {

@@ -20,6 +20,21 @@ async function makeProposal(u: TestUser, planId: string, baseVersionId: string, 
 }
 
 describe('taklif va versiyalar', () => {
+  it('tasdiq paytida eskirgan taklif bazada ham "stale" bo‘lib qoladi', async () => {
+    const a = await testApp();
+    const u = await newUser();
+    const { planId, planVersionId } = await importShared(u);
+    const first = await makeProposal(u, planId, planVersionId, 'Birinchi');
+    const second = await makeProposal(u, planId, planVersionId, 'Ikkinchi');
+    await a.inject({ method: 'POST', url: `/v1/proposals/${first.id}/decide`, headers: auth(u), payload: { decision: 'accept' } });
+    // Poyga holatini takrorlash: ikkinchi taklif hali "pending" ko'rinib turibdi.
+    await pool.query(`update change_proposals set status='pending' where id=$1`, [second.id]);
+    const r = await a.inject({ method: 'POST', url: `/v1/proposals/${second.id}/decide`, headers: auth(u), payload: { decision: 'accept' } });
+    expect(r.statusCode).toBe(409);
+    const st = await pool.query('select status from change_proposals where id=$1', [second.id]);
+    expect(st.rows[0].status).toBe('stale');
+  });
+
   it('rad etish rejani o‘zgartirmaydi', async () => {
     const a = await testApp();
     const u = await newUser();
