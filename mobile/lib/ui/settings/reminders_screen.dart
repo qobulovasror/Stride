@@ -47,10 +47,45 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       await ref.read(repositoryProvider).saveReminder(body);
       await ref.read(reminderSyncProvider)();
       if (!mounted) return;
-      setState(() => _future = ref.read(repositoryProvider).reminderSettings());
+      setState(() { _future = ref.read(repositoryProvider).reminderSettings(); });
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
+  }
+
+  /// `9:00` yoki `09:00:00` — ikkalasi ham `09:00`.
+  static String? _hhmm(dynamic v) {
+    if (v == null) return null;
+    final p = '$v'.split(':');
+    return p.length < 2 ? null : '${p[0].padLeft(2, '0')}:${p[1].padLeft(2, '0')}';
+  }
+
+  Map<String, dynamic> _body(Map<String, dynamic> r) => {
+        'channel': r['channel'], 'enabled': r['enabled'] == true,
+        'quietFrom': _hhmm(r['quiet_from']), 'quietTo': _hhmm(r['quiet_to']),
+        'leadMin': r['lead_min'] ?? 10,
+      };
+
+  Future<String?> _pickTime(String? current, String help) async {
+    final parts = (current ?? '22:00').split(':');
+    final t = await showTimePicker(
+      context: context,
+      helpText: help,
+      initialTime: TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1])),
+    );
+    return t == null ? null : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _editQuiet(Map<String, dynamic> r) async {
+    final from = await _pickTime(_hhmm(r['quiet_from']), 'Jim vaqt boshlanishi');
+    if (from == null || !mounted) return;
+    final to = await _pickTime(_hhmm(r['quiet_to']) ?? '07:00', 'Jim vaqt tugashi');
+    if (to == null || !mounted) return;
+    if (to == from) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Boshlanish va tugash bir xil bo‘lmasin.')));
+      return;
+    }
+    await _save({..._body(r), 'quietFrom': from, 'quietTo': to});
   }
 
   @override
@@ -70,7 +105,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
           if (snap.hasError) {
             return ErrorState(
               message: S.errorGeneric, hint: '${snap.error}',
-              onRetry: () => setState(() => _future = ref.read(repositoryProvider).reminderSettings()),
+              onRetry: () => setState(() { _future = ref.read(repositoryProvider).reminderSettings(); }),
             );
           }
           final list = (snap.data!['reminders'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -111,6 +146,21 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                   ),
                 ]),
               ),
+              const SizedBox(height: Space.md),
+              // Ba'zi telefonlar (Xiaomi, Samsung, Huawei) fondagi ilovani "uxlatib" signalni kechiktiradi.
+              StrideCard(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.battery_alert_outlined, color: context.c.textSecondary),
+                  const SizedBox(width: Space.sm),
+                  Expanded(
+                    child: Text(
+                      'Eslatma kechiksa yoki kelmasa: Sozlamalar → Ilovalar → Stride → Batareya → '
+                      '“Cheklanmagan” ni tanlang. Ba’zi telefonlarda “Avtoishga tushirish” ni ham yoqish kerak.',
+                      style: t.bodyMedium,
+                    ),
+                  ),
+                ]),
+              ),
               const SizedBox(height: Space.lg),
               for (final r in list) ...[
                 StrideCard(
@@ -119,17 +169,38 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       contentPadding: EdgeInsets.zero,
                       value: r['enabled'] == true,
                       title: Text(_channelLabel('${r['channel']}')),
-                      onChanged: (v) => _save({
-                        'channel': r['channel'], 'enabled': v,
-                        'quietFrom': r['quiet_from']?.toString().substring(0, 5),
-                        'quietTo': r['quiet_to']?.toString().substring(0, 5),
-                        'leadMin': r['lead_min'] ?? 10,
-                      }),
+                      onChanged: (v) => _save({..._body(r), 'enabled': v}),
                     ),
-                    if (r['quiet_from'] != null)
-                      Text(
-                        '${S.quietHours}: ${'${r['quiet_from']}'.substring(0, 5)} – ${'${r['quiet_to']}'.substring(0, 5)}',
-                        style: t.bodyMedium,
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.bedtime_outlined),
+                      title: const Text(S.quietHours),
+                      subtitle: Text(r['quiet_from'] == null
+                          ? 'Belgilanmagan'
+                          : '${_hhmm(r['quiet_from'])} – ${_hhmm(r['quiet_to'])} · bu vaqtda eslatma kelmaydi'),
+                      trailing: r['quiet_from'] == null
+                          ? const Icon(Icons.edit_outlined, size: 18)
+                          : IconButton(
+                              tooltip: 'Jim vaqtni o‘chirish',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => _save({..._body(r), 'quietFrom': null, 'quietTo': null}),
+                            ),
+                      onTap: () => _editQuiet(r),
+                    ),
+                    if (r['channel'] != 'weekly_review')
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.timer_outlined),
+                        title: const Text('Qancha oldin eslatish'),
+                        trailing: DropdownButton<int>(
+                          value: r['lead_min'] as int? ?? 10,
+                          items: [
+                            // Ro'yxatda yo'q joriy qiymat ham ko'rinadi (ekrandagi va saqlangan bir xil).
+                            for (final m in ({0, 5, 10, 15, 30, 60, r['lead_min'] as int? ?? 10}.toList()..sort()))
+                              DropdownMenuItem(value: m, child: Text(m == 0 ? 'O‘z vaqtida' : '$m daqiqa')),
+                          ],
+                          onChanged: (m) => m == null ? null : _save({..._body(r), 'leadMin': m}),
+                        ),
                       ),
                   ]),
                 ),

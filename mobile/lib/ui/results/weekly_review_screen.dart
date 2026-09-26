@@ -36,7 +36,7 @@ class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> {
           if (snap.hasError) {
             return ErrorState(
               message: S.errorGeneric, hint: '${snap.error}',
-              onRetry: () => setState(() => _future = ref.read(repositoryProvider).weeklyReview(widget.planId)),
+              onRetry: () => setState(() { _future = ref.read(repositoryProvider).weeklyReview(widget.planId); }),
             );
           }
           final d = snap.data!;

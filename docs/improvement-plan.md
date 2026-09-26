@@ -148,9 +148,9 @@ Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → ko
 
 | # | Ish | Holat |
 |---|---|---|
-| 13.1 | Fon handleri: "Keyinga surish" ilova yopiq bo'lsa ham ishlaydi; "Boshlash" ilovani ochadi | ⬜ |
-| 13.2 | Eslatma sozlamalari tahriri: jim vaqt, necha daqiqa oldin, kanal yoq/o'chir | ⬜ |
-| 13.3 | Batareya optimizatsiyasi bo'yicha yo'riqnoma (signal kechiksa) | ⬜ |
+| 13.1 | Fon handleri: "Keyinga surish" ilova yopiq bo'lsa ham ishlaydi; "Boshlash" ilovani ochadi | ✅ |
+| 13.2 | Eslatma sozlamalari tahriri: jim vaqt, necha daqiqa oldin, kanal yoq/o'chir | ✅ |
+| 13.3 | Batareya optimizatsiyasi bo'yicha yo'riqnoma (signal kechiksa) | ✅ |
 
 ## P14. Reja tahriri
 

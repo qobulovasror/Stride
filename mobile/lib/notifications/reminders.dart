@@ -7,6 +7,40 @@ import 'reminder_plan.dart';
 
 enum ReminderPermission { granted, denied, unknown }
 
+const _snoozeMinutes = 15;
+
+/// Surilgan eslatma sarlavhasi — `sync` uni rejada bo'lmasa ham o'chirmaydi.
+const snoozeTitle = 'Keyinga surilgan amal';
+
+/// Surilgan eslatmaning o'z ID si: rejadagi (asl vaqti o'tgan) eslatma bilan to'qnashmaydi.
+int snoozeIdFor(String occurrenceId) => reminderIdFor('snooze:$occurrenceId');
+
+/// Ilova yopiq yoki fonda bo'lganda bildirishnoma tugmasi shu yerga keladi (alohida isolate).
+/// "Keyinga surish" UI ochmasdan 15 daqiqaga qayta rejalashtiradi.
+@pragma('vm:entry-point')
+Future<void> notificationTapBackground(NotificationResponse r) async {
+  final payload = r.payload;
+  if (r.actionId != 'snooze' || payload == null || payload.isEmpty) return;
+  try {
+    tzdata.initializeTimeZones();
+    final plugin = FlutterLocalNotificationsPlugin();
+    await plugin.initialize(
+      settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+    );
+    await plugin.zonedSchedule(
+      id: snoozeIdFor(payload),
+      title: snoozeTitle,
+      body: 'Davom ettirishga tayyormisiz?',
+      scheduledDate: tz.TZDateTime.now(tz.UTC).add(const Duration(minutes: _snoozeMinutes)),
+      notificationDetails: Reminders.detailsFor('daily_action', actionable: true),
+      payload: payload,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  } catch (e) {
+    debugPrint('background snooze failed: $e');
+  }
+}
+
 /// Lokal eslatmalar. Ruxsat rad etilsa ilova ishlashda davom etadi.
 /// Aniq vaqtli signal (exact alarm) alohida ruxsat talab qiladi — biz oddiy
 /// eslatma bilan cheklanamiz va "daqiqasiga aniq" va'da bermaymiz.
@@ -39,6 +73,7 @@ class Reminders {
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         ),
         onDidReceiveNotificationResponse: _onResponse,
+        onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
       );
       final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       for (final ch in _channels) {
@@ -62,24 +97,11 @@ class Reminders {
   void _onResponse(NotificationResponse response) {
     final payload = response.payload;
     if (payload == null || payload.isEmpty) return;
-    if (response.actionId == 'snooze') {
-      // Keyinga surish: 15 daqiqadan keyin ayni sessiya uchun qayta eslatamiz.
-      unawaited(_snooze(payload, response.id));
-      return;
-    }
+    // "Keyinga surish" doim fon isolate'da (notificationTapBackground) bajariladi.
+    if (response.actionId == 'snooze') return;
     pendingOccurrenceId.value = payload;
   }
 
-  Future<void> _snooze(String occurrenceId, int? id) async {
-    await _scheduleOne(ScheduledReminder(
-      id: id ?? reminderIdFor(occurrenceId),
-      occurrenceId: occurrenceId,
-      title: 'Keyinga surilgan amal',
-      body: 'Davom ettirishga tayyormisiz?',
-      at: DateTime.now().add(const Duration(minutes: 15)),
-      channel: 'daily_action',
-    ));
-  }
 
   /// Ruxsat foydasi tushuntirilgandan keyin so'raladi.
   Future<ReminderPermission> requestPermission() async {
@@ -127,7 +149,8 @@ class Reminders {
       final pending = await _plugin.pendingNotificationRequests();
       final wanted = {for (final r in plan) r.id: r};
       for (final p in pending) {
-        if (!wanted.containsKey(p.id)) await _plugin.cancel(id: p.id);
+        // Foydalanuvchi o'zi surgan eslatma rejada yo'q (asl vaqti o'tgan), lekin saqlanadi.
+        if (!wanted.containsKey(p.id) && p.title != snoozeTitle) await _plugin.cancel(id: p.id);
       }
       for (final r in plan) {
         await _scheduleOne(r);
@@ -149,19 +172,7 @@ class Reminders {
         title: r.title,
         body: r.body,
         scheduledDate: when,
-        notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            r.channel,
-            _channels.firstWhere((c) => c.id == r.channel, orElse: () => _channels.first).name,
-            // Yig'ma va haftalik eslatma aniq sessiyaga bog'lanmagan — tugmalarsiz.
-            actions: r.occurrenceId.isEmpty
-                ? null
-                : const [
-                    AndroidNotificationAction('start', 'Boshlash'),
-                    AndroidNotificationAction('snooze', 'Keyinga surish'),
-                  ],
-          ),
-        ),
+        notificationDetails: detailsFor(r.channel, actionable: r.occurrenceId.isNotEmpty),
         payload: r.occurrenceId,
         // Aniq vaqtli signal ruxsatiga tayanmaymiz.
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -170,6 +181,21 @@ class Reminders {
       debugPrint('schedule failed: $e');
     }
   }
+
+  /// Yig'ma va haftalik eslatma aniq sessiyaga bog'lanmagan — tugmalarsiz.
+  /// "Boshlash" ilovani ochadi (showsUserInterface), "Keyinga surish" fonda ishlaydi.
+  static NotificationDetails detailsFor(String channel, {required bool actionable}) => NotificationDetails(
+        android: AndroidNotificationDetails(
+          channel,
+          _channels.firstWhere((c) => c.id == channel, orElse: () => _channels.first).name,
+          actions: actionable
+              ? const [
+                  AndroidNotificationAction('start', 'Boshlash', showsUserInterface: true),
+                  AndroidNotificationAction('snooze', 'Keyinga surish', cancelNotification: true),
+                ]
+              : null,
+        ),
+      );
 
   Future<List<int>> pendingIds() async {
     if (!_ready) return const [];

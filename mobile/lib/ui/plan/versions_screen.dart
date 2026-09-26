@@ -41,7 +41,7 @@ class _VersionsScreenState extends ConsumerState<VersionsScreen> {
       await ref.read(repositoryProvider).rollback(widget.planId, versionId);
       ref.invalidate(planDetailProvider(widget.planId));
       ref.invalidate(todayOccurrencesProvider(ref.read(selectedDateProvider)));
-      setState(() => _future = ref.read(repositoryProvider).planVersions(widget.planId));
+      setState(() { _future = ref.read(repositoryProvider).planVersions(widget.planId); });
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -77,7 +77,7 @@ class _VersionsScreenState extends ConsumerState<VersionsScreen> {
           if (snap.hasError) {
             return ErrorState(
               message: S.errorGeneric, hint: '${snap.error}',
-              onRetry: () => setState(() => _future = ref.read(repositoryProvider).planVersions(widget.planId)),
+              onRetry: () => setState(() { _future = ref.read(repositoryProvider).planVersions(widget.planId); }),
             );
           }
           final versions = (snap.data!['versions'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();

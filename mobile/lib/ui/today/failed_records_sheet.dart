@@ -23,7 +23,7 @@ class _FailedRecordsSheetState extends ConsumerState<FailedRecordsSheet> {
   late Future<List<FailedRecord>> _future = ref.read(repositoryProvider).failedRecords();
   bool _busy = false;
 
-  void _reload() => setState(() => _future = ref.read(repositoryProvider).failedRecords());
+  void _reload() => setState(() { _future = ref.read(repositoryProvider).failedRecords(); });
 
   Future<void> _run(Future<void> Function() body) async {
     setState(() => _busy = true);

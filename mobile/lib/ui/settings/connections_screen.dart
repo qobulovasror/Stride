@@ -34,7 +34,7 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen> {
     if (ok != true) return;
     try {
       await ref.read(repositoryProvider).revokeConnection(id);
-      setState(() => _future = ref.read(repositoryProvider).connections());
+      setState(() { _future = ref.read(repositoryProvider).connections(); });
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
@@ -67,7 +67,7 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen> {
           if (snap.hasError) {
             return ErrorState(
               message: S.errorGeneric, hint: '${snap.error}',
-              onRetry: () => setState(() => _future = ref.read(repositoryProvider).connections()),
+              onRetry: () => setState(() { _future = ref.read(repositoryProvider).connections(); }),
             );
           }
           final list = (snap.data!['connections'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();

@@ -20,7 +20,7 @@ class _AiContextScreenState extends ConsumerState<AiContextScreen> {
   late Future<Map<String, dynamic>> _future = ref.read(repositoryProvider).aiContext();
   bool _busy = false;
 
-  void _reload() => setState(() => _future = ref.read(repositoryProvider).aiContext());
+  void _reload() => setState(() { _future = ref.read(repositoryProvider).aiContext(); });
 
   Future<void> _toggleShare(String id, bool value) async {
     setState(() => _busy = true);

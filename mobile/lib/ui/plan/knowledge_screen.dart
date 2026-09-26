@@ -50,7 +50,7 @@ class _KnowledgeScreenState extends ConsumerState<KnowledgeScreen> {
                 prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),
-              onSubmitted: (_) => setState(() => _future = _load()),
+              onSubmitted: (_) => setState(() { _future = _load(); }),
             ),
           ),
           Expanded(
@@ -61,7 +61,7 @@ class _KnowledgeScreenState extends ConsumerState<KnowledgeScreen> {
                 if (snap.hasError) {
                   return ErrorState(
                     message: S.errorGeneric, hint: '${snap.error}',
-                    onRetry: () => setState(() => _future = _load()),
+                    onRetry: () => setState(() { _future = _load(); }),
                   );
                 }
                 final cards = (snap.data!['cards'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();

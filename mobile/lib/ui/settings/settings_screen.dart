@@ -393,7 +393,7 @@ class _ConsentsSectionState extends ConsumerState<_ConsentsSection> {
                     title: Text(_label('${c['scope']}')),
                     onChanged: (v) async {
                       await ref.read(repositoryProvider).setConsent('${c['scope']}', v);
-                      setState(() => _future = ref.read(repositoryProvider).consents());
+                      setState(() { _future = ref.read(repositoryProvider).consents(); });
                     },
                   ),
               ]),
