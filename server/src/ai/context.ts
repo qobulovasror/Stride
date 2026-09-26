@@ -193,7 +193,7 @@ async function loadFeedback(db: Db, userId: string, planId: string, from: IsoDat
   const by = new Map<string, { d: number[]; skip: Map<string, number>; notes: string[] }>();
   for (const row of r.rows) {
     if (!domainAllowed(row.domain, consents)) continue;
-    const x = by.get(row.key) ?? { d: [], skip: new Map(), notes: [] };
+    const x = by.get(row.key) ?? { d: [], skip: new Map<string, number>(), notes: [] };
     if (row.difficulty) x.d.push(row.difficulty);
     // Sabab mijozdan erkin matn bo'lib keladi: faqat ma'lum ro'yxat promptga kiradi (injection yo'q).
     if (SKIP_REASONS.has(row.skip_reason)) x.skip.set(row.skip_reason, (x.skip.get(row.skip_reason) ?? 0) + 1);
