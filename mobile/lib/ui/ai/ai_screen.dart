@@ -246,8 +246,8 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                 : _messages.isEmpty
                     ? const EmptyState(
                         icon: Icons.forum_outlined,
-                        title: 'Savolingizni yozing',
-                        body: 'Masalan: "Bu mashq nima uchun kerak?" yoki "Ertaga 15 daqiqa vaqtim bor — kunimni mosla."',
+                        title: S.aiInputHint,
+                        body: S.aiExamples,
                       )
                     : ListView.builder(
                         controller: _scroll,
@@ -345,14 +345,14 @@ class _Bubble extends StatelessWidget {
           if (!isUser && message.id != null)
             Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
-                tooltip: 'Foydali',
+                tooltip: S.helpful,
                 isSelected: message.feedback == 1,
                 icon: const Icon(Icons.thumb_up_outlined, size: 18),
                 selectedIcon: const Icon(Icons.thumb_up, size: 18),
                 onPressed: () => onRate(true),
               ),
               IconButton(
-                tooltip: 'Foydasiz',
+                tooltip: S.notHelpful,
                 isSelected: message.feedback == -1,
                 icon: const Icon(Icons.thumb_down_outlined, size: 18),
                 selectedIcon: const Icon(Icons.thumb_down, size: 18),

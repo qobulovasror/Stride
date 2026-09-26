@@ -83,7 +83,7 @@ class _StatsBody extends StatelessWidget {
       return const EmptyState(
         icon: Icons.insights_outlined,
         title: S.noDataYet,
-        body: 'Bugungi amalni bajarib qayd qilsangiz, shu yerda haqiqiy natija ko‘rinadi.',
+        body: S.resultsEmptyHint,
       );
     }
 
@@ -124,27 +124,27 @@ class _StatsBody extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: Space.lg),
-      const SectionTitle('Holatlar'),
+      const SectionTitle(S.statuses),
       Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
         for (final k in const ['done', 'partial', 'skipped', 'rest', 'moved', 'no_record', 'planned'])
           if ((counts[k] as int? ?? 0) > 0) _CountChip(status: k, count: counts[k] as int),
       ]),
       const SizedBox(height: Space.lg),
       if (series.isNotEmpty) ...[
-        const SectionTitle('Haftalar bo‘yicha'),
+        const SectionTitle(S.byWeek),
         _WeekBars(series: series),
         const SizedBox(height: Space.sm),
         const _Legend(),
         const SizedBox(height: Space.lg),
       ],
       if (notes.isNotEmpty) ...[
-        const SectionTitle('Izohlar'),
+        const SectionTitle(S.notesTitle),
         for (final n in notes)
           Padding(padding: const EdgeInsets.only(bottom: Space.xs), child: Text('• $n', style: t.bodyMedium)),
         const SizedBox(height: Space.lg),
       ],
       if (measurements.isNotEmpty) ...[
-        const SectionTitle('O‘lchovlar'),
+        const SectionTitle(S.measurements),
         for (final m in measurements)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.sm),
@@ -172,7 +172,7 @@ class _StatsBody extends StatelessWidget {
         const SizedBox(height: Space.lg),
       ],
       if (sleep.isNotEmpty) ...[
-        const SectionTitle('Uyqu'),
+        const SectionTitle(S.sleepTitle),
         for (final s in sleep.take(7))
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xs),
@@ -202,12 +202,12 @@ class _ConsistencyCard extends StatelessWidget {
     final by = (data['byAction'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     return StrideCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Izchillik', style: t.titleMedium),
+        Text(S.consistency, style: t.titleMedium),
         const SizedBox(height: Space.xs),
         Text('Oxirgi 7 kun: ${_line(data['last7'] as Map)}', style: t.bodyLarge),
         Text('Oxirgi 28 kun: ${_line(data['last28'] as Map)}', style: t.bodyLarge),
         const SizedBox(height: Space.xs),
-        Text('Odat bir necha oyda shakllanadi; bitta o‘tkazib yuborish natijani buzmaydi.', style: t.bodyMedium),
+        Text(S.consistencyHint, style: t.bodyMedium),
         if (by.isNotEmpty) ...[
           const SizedBox(height: Space.md),
           for (final a in by.take(8))

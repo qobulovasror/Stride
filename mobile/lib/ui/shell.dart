@@ -127,20 +127,63 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
   static const _pages = [TodayScreen(), PlanScreen(), AiScreen(), ResultsScreen()];
 
+  static const _destinations = [
+    (icon: Icons.today_outlined, selected: Icons.today, label: S.today),
+    (icon: Icons.map_outlined, selected: Icons.map, label: S.plan),
+    (icon: Icons.forum_outlined, selected: Icons.forum, label: S.ai),
+    (icon: Icons.insights_outlined, selected: Icons.insights, label: S.results),
+  ];
+
+  /// Burilish yoki katlanuvchi ekran ochilganda sahifalar (AI kiritma matni, scroll) qayta yaratilmasin.
+  final _stackKey = GlobalKey();
+
+  /// Material 3 moslashuvchan navigatsiya: telefon — pastki panel, planshet/katlanuvchi (≥ 600 dp) — yon panel.
+  /// Daraxt tuzilishi ikkala holatda bir xil: faqat panel qo'shiladi/olinadi.
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 600;
+    void go(int i) => setState(() => _index = i);
     return Scaffold(
-      body: SafeArea(bottom: false, child: IndexedStack(index: _index, children: _pages)),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today), label: S.today),
-          NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: S.plan),
-          NavigationDestination(icon: Icon(Icons.forum_outlined), selectedIcon: Icon(Icons.forum), label: S.ai),
-          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: S.results),
-        ],
+      body: SafeArea(
+        // Keng holatda pastki panel yo'q — tizim paneli uchun joyni shu yer qoldiradi.
+        bottom: wide,
+        child: Row(children: [
+          if (wide) ...[
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: go,
+              labelType: NavigationRailLabelType.all,
+              destinations: [
+                for (final d in _destinations)
+                  NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+          ],
+          // Keng ekranda matn qatorlari juda uzun bo'lmasin (o'qish qulayligi).
+          Expanded(
+            child: Center(
+              child: SizedBox(
+                width: wide ? (width - 100).clamp(0, 840).toDouble() : width,
+                child: IndexedStack(key: _stackKey, index: _index, children: _pages),
+              ),
+            ),
+          ),
+        ]),
       ),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: go,
+              destinations: [
+                for (final d in _destinations)
+                  NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
+              ],
+            ),
     );
   }
+
+
 }

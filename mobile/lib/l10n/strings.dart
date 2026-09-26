@@ -1,5 +1,5 @@
 /// O'zbekcha matnlar bir joyda; keyingi lokalizatsiyada `.arb` ga ko'chiriladi.
-/// Asosiy oqim (Bugun, Sessiya) to'liq shu yerda; qolgan ekranlar bosqichma-bosqich ko'chiriladi.
+/// Bugun, Sessiya, Natijalar, Haftalik sharh va AI ekranlari shu yerda; qolganlari bosqichma-bosqich ko'chiriladi.
 class S {
   // Navigatsiya
   static const today = 'Bugun';
@@ -210,6 +210,28 @@ class S {
   static const noSteps = 'Qadamlar kiritilmagan.';
   static const reps = 'Takror';
   static const difficultyLabels = ['', 'Juda oson', 'Oson', 'O‘rtacha', 'Qiyin', 'Juda qiyin'];
+
+  // Natijalar, haftalik sharh va AI
+  static const resultsEmptyHint = 'Bugungi amalni bajarib qayd qilsangiz, shu yerda haqiqiy natija ko‘rinadi.';
+  static const statuses = 'Holatlar';
+  static const byWeek = 'Haftalar bo‘yicha';
+  static const notesTitle = 'Izohlar';
+  static const measurements = 'O‘lchovlar';
+  static const sleepTitle = 'Uyqu';
+  static const consistency = 'Izchillik';
+  static const consistencyHint = 'Odat bir necha oyda shakllanadi; bitta o‘tkazib yuborish natijani buzmaydi.';
+  static const aiInputHint = 'Savolingizni yozing';
+  static const aiExamples = 'Masalan: "Bu mashq nima uchun kerak?" yoki "Ertaga 15 daqiqa vaqtim bor — kunimni mosla."';
+  static const helpful = 'Foydali';
+  static const notHelpful = 'Foydasiz';
+  static const askAdjustPrompt = 'Haftalik natijalarim asosida rejamni moslashni taklif qil. O‘zgartirish kerak bo‘lmasa, shuni ayt.';
+  static const aiAnswer = 'AI javobi';
+  static const reviewTitle = 'Sharh';
+  static const reviewAiNote = 'Matnni AI yozdi; raqamlar ilova hisobidan.';
+  static const reviewNoAi = 'AI hozir matn yozmadi. Statistika yuqorida.';
+  static const askAdjust = 'Rejani moslash kerakmi? AI dan so‘rash';
+  static const askAdjustHint = 'Taklif bo‘lsa, avval ko‘rib chiqasiz — o‘zingiz qabul qilmaguncha reja o‘zgarmaydi.';
+  static const reviewLimits = 'Agar qayd kam bo‘lsa, xulosa cheklanadi. "O‘zgartirish kerak emas" ham to‘liq natija.';
 
   static String statusLabel(String status) => switch (status) {
         'done' => done,

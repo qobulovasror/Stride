@@ -180,8 +180,8 @@ Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → ko
 
 | # | Ish | Holat |
 |---|---|---|
-| 17.1 | l10n: qolgan asosiy ekranlar matnlari `S` ga | ⬜ |
-| 17.2 | Sessiya ekrani widget testi | ⬜ |
-| 17.3 | Planshet/keng ekran layout (NavigationRail) | ⬜ |
-| 17.4 | Dynamic color (Android 12+) ixtiyoriy palitra | ⬜ |
-| 17.5 | SQLCipher, home widget, share menyu, Health Connect — native qurilish talab qiladi; baholab qaror yoziladi | ⬜ |
+| 17.1 | l10n: qolgan asosiy ekranlar matnlari `S` ga | ⚠️ Natijalar, haftalik sharh, AI ko‘chirildi (Bugun/Sessiya avval); Reja va Sozlamalar ekranlari qoldi |
+| 17.2 | Sessiya ekrani widget testi | ✅ |
+| 17.3 | Planshet/keng ekran layout (NavigationRail) | ✅ |
+| 17.4 | Dynamic color (Android 12+) ixtiyoriy palitra | ❎ qaror: qilinmadi — WCAG kontrast kafolati (docs/platform-decisions.md) |
+| 17.5 | SQLCipher, home widget, share menyu, Health Connect — native qurilish talab qiladi; baholab qaror yoziladi | ❎ qaror hujjatlandi — keyingi versiya (docs/platform-decisions.md) |

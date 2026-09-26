@@ -28,7 +28,7 @@ class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> {
     setState(() => _asking = true);
     try {
       final res = await ref.read(repositoryProvider).chat(
-            'Haftalik natijalarim asosida rejamni moslashni taklif qil. O‘zgartirish kerak bo‘lmasa, shuni ayt.',
+            S.askAdjustPrompt,
             planId: widget.planId,
           );
       if (!mounted) return;
@@ -42,7 +42,7 @@ class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> {
         await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('AI javobi'),
+            title: const Text(S.aiAnswer),
             content: Text([
               '${res['reply'] ?? ''}',
               if (res['proposalError'] != null) '${res['proposalError']}',
@@ -103,16 +103,16 @@ class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> {
               ),
               const SizedBox(height: Space.lg),
               if (d['aiAvailable'] == true) ...[
-                const SectionTitle('Sharh'),
+                const SectionTitle(S.reviewTitle),
                 Text('${d['narrative']}', style: t.bodyLarge),
                 const SizedBox(height: Space.sm),
-                Text('Matnni AI yozdi; raqamlar ilova hisobidan.', style: t.bodyMedium),
+                Text(S.reviewAiNote, style: t.bodyMedium),
               ] else
                 StrideCard(
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Icon(Icons.info_outline, color: context.c.textSecondary),
                     const SizedBox(width: Space.md),
-                    Expanded(child: Text('AI hozir matn yozmadi. Statistika yuqorida.', style: t.bodyLarge)),
+                    Expanded(child: Text(S.reviewNoAi, style: t.bodyLarge)),
                   ]),
                 ),
               if (d['aiAvailable'] == true) ...[
@@ -122,14 +122,14 @@ class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> {
                   icon: _asking
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.auto_awesome_outlined, size: 18),
-                  label: const Text('Rejani moslash kerakmi? AI dan so‘rash'),
+                  label: const Text(S.askAdjust),
                 ),
                 const SizedBox(height: Space.xs),
-                Text('Taklif bo‘lsa, avval ko‘rib chiqasiz — o‘zingiz qabul qilmaguncha reja o‘zgarmaydi.', style: t.bodyMedium),
+                Text(S.askAdjustHint, style: t.bodyMedium),
               ],
               const SizedBox(height: Space.lg),
               Text(
-                'Agar qayd kam bo‘lsa, xulosa cheklanadi. "O‘zgartirish kerak emas" ham to‘liq natija.',
+                S.reviewLimits,
                 style: t.bodyMedium,
               ),
             ],
