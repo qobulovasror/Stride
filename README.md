@@ -97,6 +97,7 @@ Holatni ko'rish: `curl -s localhost:8787/health` yoki ilovada AI → holat qator
 | `CORS_ORIGINS` | Faqat brauzer mijozi bo'lsa; mobil ilova uchun bo'sh |
 | `AUTH_RATE_LIMIT` | Kirish/ro'yxat/OAuth yo'llari uchun IP bo'yicha daqiqalik chegara (standart 10) |
 | `PUBLIC_URL` | `https://...` bo'lsa HSTS sarlavhasi qo'shiladi |
+| `SMTP_URL`, `MAIL_FROM` | Parolni tiklash kodi uchun (masalan `smtps://user:pass@smtp.example.uz:465`) |
 
 Hisob 10 ta ketma-ket xato paroldan keyin 15 daqiqaga qulflanadi. Mobil sessiya 60 kun
 ishlatilmasa tugaydi; parol almashtirilsa boshqa barcha sessiyalar va AI ulanishlari yopiladi.

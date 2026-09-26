@@ -62,6 +62,11 @@ export const config = {
     maxImportChars: positiveInt('AI_MAX_IMPORT_CHARS', 60_000),
     timeoutMs: positiveInt('AI_TIMEOUT_MS', 60_000),
   },
+  mail: {
+    /** Masalan `smtps://user:pass@smtp.example.uz:465`. */
+    smtpUrl: process.env.SMTP_URL ?? '',
+    from: process.env.MAIL_FROM ?? 'Stride <no-reply@stride.local>',
+  },
   /** Namuna ma'lumot faqat shu bayroq bilan yaratiladi. */
   demoMode: process.env.DEMO_MODE === 'true',
 } as const;

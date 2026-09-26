@@ -1,7 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool, tx } from '../db/pool.js';
-import { hashPassword, newToken, tokenHash } from '../lib/crypto.js';
+import { burnPasswordTime, hashPassword, newToken, tokenHash } from '../lib/crypto.js';
+import { mailConfigured, sendMail } from '../lib/mailer.js';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+
+/** O'qishga qulay, chalkash belgilarsiz (0/O, 1/I) 8 belgili kod. */
+function resetCode(): string {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from({ length: 8 }, () => abc[randomInt(abc.length)]).join('');
+}
 import { checkCredentials, loginError } from '../lib/login-guard.js';
 import { isValidTimezone } from '../domain/dates.js';
 import { config } from '../lib/config.js';
@@ -87,6 +95,81 @@ export async function authRoutes(app: FastifyInstance) {
     const r = await checkCredentials(body.email, body.password);
     if ('error' in r) throw loginError(r.error);
     return { token: await issueMobileToken(r.userId), userId: r.userId };
+  });
+
+  /**
+   * Parolni unutish. Javob doim bir xil (202) — e-pochta ro'yxatda bormi, oshkor qilinmaydi.
+   * Kod 8 belgili, 30 daqiqa amal qiladi, bazada faqat HMAC; 5 ta xato urinishdan keyin yaroqsiz.
+   */
+  app.post('/v1/auth/password/forgot', { config: authRateLimit() }, async (req, reply) => {
+    const body = z.object({ email: z.email() }).parse(req.body);
+    // Hisob qidirilishidan oldin: 503 hamma uchun bir xil bo'lsin.
+    if (!mailConfigured()) throw new DomainError('mail_unavailable', 'Parolni tiklash hozircha mavjud emas.', 503);
+    const u = await pool.query('select id, email from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
+    const user = u.rows[0];
+    if (user) {
+      await pool.query(`delete from password_resets where expires_at < now() - interval '1 day'`);
+      // Bitta hisobga xat bombasi yo'q: daqiqasiga 1, soatiga 5 ta kod. Javob baribir bir xil.
+      const recent = await pool.query(
+        `select count(*) filter (where created_at > now() - interval '1 minute')::int as m,
+                count(*)::int as h
+           from password_resets where user_id=$1 and created_at > now() - interval '1 hour'`, [user.id],
+      );
+      if (recent.rows[0].m === 0 && recent.rows[0].h < 5) {
+        const code = resetCode();
+        await tx(async (c) => {
+          // Yangi kod eskisini bekor qiladi — faqat oxirgi xatdagi kod ishlaydi.
+          await c.query('update password_resets set used_at=now() where user_id=$1 and used_at is null', [user.id]);
+          await c.query(
+            `insert into password_resets (user_id, code_hash, expires_at) values ($1,$2, now() + interval '30 minutes')`,
+            [user.id, tokenHash(`reset:${code}`)],
+          );
+          await audit(c, user.id, 'user', 'password.reset_requested', 'user', user.id, {});
+        });
+        // Javobdan keyin yuboriladi: SMTP vaqti javob vaqtiga ta'sir qilmaydi (timing orqali oshkor bo'lmaydi).
+        void sendMail({
+          to: user.email,
+          subject: 'Stride: parolni tiklash kodi',
+          text: `Parolni tiklash kodingiz: ${code}\n\nKod 30 daqiqa amal qiladi. Siz so'ramagan bo'lsangiz, bu xatni e'tiborsiz qoldiring.`,
+        }).catch((e) => req.log.error({ err: (e as Error).message }, 'reset mail failed'));
+      }
+    } else {
+      await burnPasswordTime(body.email);
+    }
+    return reply.status(202).send({ ok: true, message: 'Agar bu e-pochta ro‘yxatda bo‘lsa, kod yuborildi.' });
+  });
+
+  app.post('/v1/auth/password/reset', { config: authRateLimit() }, async (req) => {
+    const body = z.object({
+      email: z.email(), code: z.string().min(6).max(20), newPassword: z.string().min(8).max(200),
+    }).parse(req.body);
+    const invalid = () => new DomainError('invalid_reset_code', 'Kod noto‘g‘ri yoki eskirgan', 400);
+    // Urinish tekshiruvdan OLDIN atomar band qilinadi: parallel so'rovlar 5 tadan ortiq taxmin qila olmaydi.
+    const r = await pool.query(
+      `update password_resets pr set attempts = attempts + 1
+         from users u
+        where u.id = pr.user_id and lower(u.email)=lower($1) and u.deleted_at is null
+          and pr.used_at is null and pr.expires_at > now() and pr.attempts < 5
+          and pr.id = (select id from password_resets where user_id = u.id and used_at is null
+                        order by created_at desc limit 1)
+        returning pr.id, pr.user_id, pr.code_hash`, [body.email],
+    );
+    const row = r.rows[0];
+    if (!row) throw invalid();
+    const given = Buffer.from(tokenHash(`reset:${body.code.trim().toUpperCase()}`));
+    const want = Buffer.from(row.code_hash as string);
+    if (given.length !== want.length || !timingSafeEqual(given, want)) throw invalid();
+    await tx(async (c) => {
+      // Ikki bir vaqtdagi to'g'ri so'rovdan faqat bittasi o'tadi.
+      const claimed = await c.query('update password_resets set used_at=now() where id=$1 and used_at is null returning id', [row.id]);
+      if (!claimed.rowCount) throw invalid();
+      await c.query('update users set password_hash=$2, failed_logins=0, locked_until=null where id=$1',
+        [row.user_id, await hashPassword(body.newPassword)]);
+      // Eski parol bilan ochilgan barcha sessiya va AI ulanishlari yopiladi.
+      await c.query('update access_grants set revoked_at=now() where user_id=$1 and revoked_at is null', [row.user_id]);
+      await audit(c, row.user_id, 'user', 'password.reset', 'user', row.user_id, {});
+    });
+    return { ok: true };
   });
 
   app.register(async (scoped) => {

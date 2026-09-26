@@ -10,6 +10,7 @@ import '../../theme/tokens.dart';
 import '../shell.dart';
 import '../../l10n/privacy.dart';
 import 'consent_form.dart';
+import 'forgot_password_screen.dart';
 
 /// Birinchi ochish: bir jumlada qiymat, namunaviy kun, keyin yo'l tanlash.
 /// To'liq hayot anketasi majburiy emas.
@@ -162,6 +163,16 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                 autofillHints: const [AutofillHints.password],
                 decoration: const InputDecoration(labelText: S.password),
               ),
+              if (!_register)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ForgotPasswordScreen(email: _email.text.trim()),
+                    )),
+                    child: const Text('Parolni unutdingizmi?'),
+                  ),
+                ),
               if (_register) ...[
                 const SizedBox(height: Space.md),
                 ConsentForm(

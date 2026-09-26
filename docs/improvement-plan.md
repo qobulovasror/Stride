@@ -123,3 +123,65 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 Backlog §C/§D (iOS, widget, dynamic color, Health Connect) — V1 tashqarisi, audit topilmasi emas.
 Tashkiliy qarorlar (§E) kod bilan hal qilinmaydi.
+
+---
+
+# 2-bosqich: UI/UX va funksionallik (2026-09-27)
+
+Manba: 1-bosqichdan keyingi UI/UX va funksional tahlil. Uslub o'sha: reja → kod → review → commit.
+
+## P11. Hisobni tiklash
+
+| # | Ish | Holat |
+|---|---|---|
+| 11.1 | Parolni unutish: bir martalik token (1 soat, HMAC), e-pochta orqali havola; javob e-pochta mavjudligini oshkor qilmaydi | ✅ |
+| 11.2 | Mailer adapteri: SMTP (prod) / log (dev, faqat `DEMO_MODE`/test) | ✅ |
+| 11.3 | Mobil: "Parolni unutdingizmi?" → kod kiritish → yangi parol | ✅ |
+
+## P12. Vaqt mintaqasi
+
+| # | Ish | Holat |
+|---|---|---|
+| 12.1 | Qurilmaning IANA mintaqasi ro'yxat/kirishda yuboriladi; o'zgarsa `PATCH /v1/me` | ⬜ |
+
+## P13. Bildirishnomalar
+
+| # | Ish | Holat |
+|---|---|---|
+| 13.1 | Fon handleri: "Keyinga surish" ilova yopiq bo'lsa ham ishlaydi; "Boshlash" ilovani ochadi | ⬜ |
+| 13.2 | Eslatma sozlamalari tahriri: jim vaqt, necha daqiqa oldin, kanal yoq/o'chir | ⬜ |
+| 13.3 | Batareya optimizatsiyasi bo'yicha yo'riqnoma (signal kechiksa) | ⬜ |
+
+## P14. Reja tahriri
+
+| # | Ish | Holat |
+|---|---|---|
+| 14.1 | Qo'lda tahrirda doira: faqat bugun / bundan keyin | ⬜ |
+| 14.2 | Amal muharririda qadamlar va mashq miqdori (yondashuv/takror/og'irlik) | ⬜ |
+
+## P15. Natija va AI tashabbusi
+
+| # | Ish | Holat |
+|---|---|---|
+| 15.1 | O'lchovlar trend grafigi (nuqtalar + chiziq, matnli xulosa) | ⬜ |
+| 15.2 | Haftalik sharhdan keyin "Rejani moslaymi?" (AI taklif so'rash) — Amershi G3/G4 | ⬜ |
+| 15.3 | Onboarding / bo'sh holatda namuna rejani sinash (ilova ichidagi namuna JSON) | ⬜ |
+
+## P16. Backlog ekranlari
+
+| # | Ish | Holat |
+|---|---|---|
+| 16.1 | Maqsad ustuvorligi va kunlik vaqt budjeti (B1) | ⬜ |
+| 16.2 | Manbalar ekrani: holat, tekshirilgan sana, ta'sirlangan amallar (B2) | ⬜ |
+| 16.3 | O'tgan qaydni tuzatish — ogohlantirishli alohida oqim (B4) | ⬜ |
+| 16.4 | To'liq tiklash: eksportdan qaydlar, o'lchovlar, uyqu va faktlar (B6) | ⬜ |
+
+## P17. Sifat va platforma
+
+| # | Ish | Holat |
+|---|---|---|
+| 17.1 | l10n: qolgan asosiy ekranlar matnlari `S` ga | ⬜ |
+| 17.2 | Sessiya ekrani widget testi | ⬜ |
+| 17.3 | Planshet/keng ekran layout (NavigationRail) | ⬜ |
+| 17.4 | Dynamic color (Android 12+) ixtiyoriy palitra | ⬜ |
+| 17.5 | SQLCipher, home widget, share menyu, Health Connect — native qurilish talab qiladi; baholab qaror yoziladi | ⬜ |
