@@ -1,4 +1,4 @@
-import { compareDate, weekStart, type IsoDate } from './dates.js';
+import { addDays, compareDate, weekStart, type IsoDate } from './dates.js';
 import type { ReportStatus } from './types.js';
 
 export interface OccurrenceRecord {
@@ -140,3 +140,37 @@ export function measurementSeries(
   return { metric, unit, points: sorted, trendAvailable: sorted.length >= 3 };
 }
 
+
+export interface ConsistencyWindow {
+  days: number;
+  /** Bajarildi + qisman. */
+  completed: number;
+  /** Qayd kutilgan o'tgan sessiyalar (dam, ko'chirilgan va kelajakdagilar hisobga olinmaydi). */
+  expected: number;
+  pct: number | null;
+}
+
+function windowOf(records: OccurrenceRecord[], today: IsoDate, days: number): ConsistencyWindow {
+  const s = summarize(records, addDays(today, -(days - 1)), today, today);
+  const completed = s.counts.done + s.counts.partial;
+  return { days, completed, expected: s.expectedRecords, pct: s.expectedRecords ? Math.round((completed / s.expectedRecords) * 100) : null };
+}
+
+/**
+ * Izchillik (BCT 2.2 / 8.3): "oxirgi 7 va 28 kunda N tadan M tasi". Ketma-ketlik (streak) emas —
+ * bitta o'tkazib yuborish butun natijani nolga tushirmaydi (Lally 2010: bitta o'tkazish odatga ta'sir qilmaydi).
+ */
+export function consistency(records: OccurrenceRecord[], today: IsoDate) {
+  const keys = [...new Map(dedupeByOccurrence(records).map((r) => [r.actionStableKey, r])).values()];
+  return {
+    last7: windowOf(records, today, 7),
+    last28: windowOf(records, today, 28),
+    byAction: keys.map((k) => {
+      const own = records.filter((r) => r.actionStableKey === k.actionStableKey);
+      return {
+        stableKey: k.actionStableKey, title: k.actionTitle, domain: k.domain,
+        last7: windowOf(own, today, 7), last28: windowOf(own, today, 28),
+      };
+    }).filter((a) => a.last28.expected > 0).sort((a, b) => (a.last28.pct ?? 0) - (b.last28.pct ?? 0)),
+  };
+}

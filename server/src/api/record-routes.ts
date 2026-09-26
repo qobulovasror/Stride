@@ -8,7 +8,7 @@ import { attributeSleepDate } from '../domain/sleep.js';
 import { err } from '../domain/errors.js';
 import { loadMeasurements, loadOccurrenceRecords, loadSleepSummary } from '../db/stats-repo.js';
 import { ensureHorizon } from '../db/horizon.js';
-import { measurementSeries, summarize, weeklySeries } from '../domain/stats.js';
+import { measurementSeries, summarize, weeklySeries, consistency } from '../domain/stats.js';
 
 const completionIn = z.object({
   clientEventId: z.string().min(8).max(100),
@@ -53,7 +53,7 @@ const OCCURRENCE_SELECT = `
          a.title, a.domain, a.purpose, a.why_for_you, a.why_is_ai_guess, a.how_steps,
          coalesce(o.overrides->'plannedQuantity', a.planned_quantity) as planned_quantity,
          a.equipment, a.preparation, a.constraint_note,
-         coalesce(o.overrides->>'minimalVariant', a.minimal_variant) as minimal_variant,
+         coalesce(o.overrides->>'minimalVariant', a.minimal_variant) as minimal_variant, a.cue,
          a.tracked_metrics,
          a.locked_by_user, a.origin_id, a.evidence_claim_ids,
          (select json_agg(json_build_object('id', e.id, 'status', e.status, 'actualPayload', e.actual_payload,
@@ -301,8 +301,17 @@ export async function recordRoutes(app: FastifyInstance) {
     const series = weeklySeries(records, from, to, today);
     const ms = await loadMeasurements(pool, p.userId, from, to);
     const sleep = await loadSleepSummary(pool, p.userId, from, to);
+    // Izchillik davrdan mustaqil: har doim bugundan orqaga 7 va 28 kun.
+    const recent = await loadOccurrenceRecords(pool, p.userId, addDays(today, -27), today, q.planId);
+    // Maqsad va uning natija mezoni — "rejadagi" bilan "erishilgan" yonma-yon (BCT 1.6).
+    const goal = q.planId
+      ? (await pool.query(
+          `select g.title, g.outcome_criterion, g.status from plans pl join goals g on g.id = pl.goal_id
+            where pl.id=$1 and pl.user_id=$2`, [q.planId, p.userId])).rows[0] ?? null
+      : null;
     return {
-      summary, series,
+      summary, series, consistency: consistency(recent, today),
+      goal: goal && { title: goal.title, outcomeCriterion: goal.outcome_criterion, status: goal.status },
       measurements: ms.map((m) => measurementSeries(m.metric, m.unit, m.points)),
       sleep,
       dataScope: { from, to, timezone: p.timezone, unitNote: 'Sessiya soni; qisman bajarish alohida sanaladi.' },

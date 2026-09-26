@@ -84,15 +84,15 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 
 | # | Ish | Mezon | Holat |
 |---|---|---|---|
-| 7.1 | Amalga "agar–unda" signal maydoni (`cue`): muharrir, Bugun va eslatmada | Gollwitzer & Sheeran d≈0.65; BCT 1.4 | ⬜ |
-| 7.2 | Vaqtsiz amallar uchun kunlik eslatma | BCT 7.1 | ⬜ |
-| 7.3 | Izchillik: "oxirgi 7/28 kundan X", amal bo'yicha (`byAction`) jadval | BCT 2.2, 8.3; Lally | ⬜ |
-| 7.4 | "Vaqt kam" darhol qisman qayd yozmasin — faqat yengil variantga o'tkazsin | Ma'lumot to'g'riligi | ⬜ |
-| 7.5 | Qiyinlik shkalasiga izoh (1 = juda oson … 5 = juda qiyin) | BCT 2.3 | ⬜ |
-| 7.6 | O'tkazib yuborishda sabab (to'siq) tanlovi | BCT 1.2 | ⬜ |
-| 7.7 | Qiyinlik, izoh va to'siqlar AI kontekstiga (ruxsat doirasida) | Amershi G13 | ⬜ |
-| 7.8 | Haftalik sharh eslatmasi haqiqatan rejalashtirilsin | BCT 1.5, 7.1 | ⬜ |
-| 7.9 | Bugun bo'sh holatida "Reja kiritish" harakati | Time-to-first-value | ⬜ |
+| 7.1 | Amalga "agar–unda" signal maydoni (`cue`): muharrir, Bugun va eslatmada | Gollwitzer & Sheeran d≈0.65; BCT 1.4 | ✅ |
+| 7.2 | Vaqtsiz amallar uchun kunlik eslatma | BCT 7.1 | ✅ |
+| 7.3 | Izchillik: "oxirgi 7/28 kundan X", amal bo'yicha (`byAction`) jadval | BCT 2.2, 8.3; Lally | ✅ |
+| 7.4 | "Vaqt kam" darhol qisman qayd yozmasin — faqat yengil variantga o'tkazsin | Ma'lumot to'g'riligi | ✅ |
+| 7.5 | Qiyinlik shkalasiga izoh (1 = juda oson … 5 = juda qiyin) | BCT 2.3 | ✅ |
+| 7.6 | O'tkazib yuborishda sabab (to'siq) tanlovi | BCT 1.2 | ✅ |
+| 7.7 | Qiyinlik, izoh va to'siqlar AI kontekstiga (ruxsat doirasida) | Amershi G13 | ✅ |
+| 7.8 | Haftalik sharh eslatmasi haqiqatan rejalashtirilsin | BCT 1.5, 7.1 | ✅ |
+| 7.9 | Bugun bo'sh holatida "Reja kiritish" harakati | Time-to-first-value | ✅ |
 
 ## P8. AI UX
 
@@ -115,7 +115,7 @@ Holat belgilari: ⬜ kutmoqda · ✅ bajarildi · ⚠️ qisman (sababi yoziladi
 | # | Ish | Holat |
 |---|---|---|
 | 10.1 | Yangi server testlari: OAuth salbiy holatlar, rate limit, timezone, cross-user REST, eksport/o'chirish | ⬜ |
-| 10.2 | Haftalik ustunlar grafigiga legenda (WCAG 1.4.1); qiyinlik chiplari semantikasi | ⬜ |
+| 10.2 | Haftalik ustunlar grafigiga legenda (WCAG 1.4.1); qiyinlik chiplari semantikasi | ✅ |
 | 10.3 | Mobil widget testlari: Session, Proposal, Results | ⬜ |
 | 10.4 | l10n: qotirilgan matnlarni `S` ga ko'chirish (eng ko'p ishlatiladigan ekranlardan) | ⬜ |
 

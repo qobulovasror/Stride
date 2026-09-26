@@ -108,6 +108,7 @@ List<ScheduledReminder> buildReminderPlan({
       body: [
         o.scheduledTime!,
         if (o.durationMin != null) '${o.durationMin} daqiqa',
+        if (o.cue != null && o.cue!.isNotEmpty) o.cue!,
       ].join(' · '),
       at: at,
       channel: settings.channel,
@@ -116,4 +117,62 @@ List<ScheduledReminder> buildReminderPlan({
 
   out.sort((a, b) => a.at.compareTo(b.at));
   return out.length <= maxCount ? out : out.sublist(0, maxCount);
+}
+
+/// Vaqti belgilanmagan amallar uchun kuniga bitta yig'ma eslatma (BCT 7.1): aks holda ular
+/// umuman eslatilmaydi. Bosilganda ilova ochiladi (aniq sessiyaga bog'lanmagan).
+List<ScheduledReminder> buildDigestReminders({
+  required List<ActionOccurrence> occurrences,
+  required ReminderSettings settings,
+  required DateTime now,
+  String at = '09:00',
+}) {
+  if (!settings.enabled) return const [];
+  final byDate = <String, List<ActionOccurrence>>{};
+  for (final o in occurrences) {
+    if (o.status == 'planned' && !o.isRecorded && !o.isRest && o.scheduledTime == null) {
+      (byDate[o.scheduledDate] ??= []).add(o);
+    }
+  }
+  final out = <ScheduledReminder>[];
+  for (final e in byDate.entries) {
+    final d = DateTime.parse(e.key);
+    var when = DateTime(d.year, d.month, d.day, _minutesOf(at) ~/ 60, _minutesOf(at) % 60);
+    when = applyQuietHours(when, settings.quietFrom, settings.quietTo);
+    if (!when.isAfter(now)) continue;
+    final titles = e.value.map((o) => o.cue != null && o.cue!.isNotEmpty ? '${o.title} (${o.cue})' : o.title).toList();
+    out.add(ScheduledReminder(
+      id: reminderIdFor('digest:${e.key}'),
+      occurrenceId: '',
+      title: 'Bugun vaqti belgilanmagan ${titles.length} ta amal',
+      body: titles.take(3).join(' · ') + (titles.length > 3 ? ' …' : ''),
+      at: when,
+      channel: settings.channel,
+    ));
+  }
+  out.sort((a, b) => a.at.compareTo(b.at));
+  return out;
+}
+
+/// Haftalik sharh eslatmasi (BCT 1.5): yakshanba kechqurun, jim vaqtga moslab.
+ScheduledReminder? buildWeeklyReviewReminder({
+  required ReminderSettings settings,
+  required DateTime now,
+  String at = '19:00',
+}) {
+  if (!settings.enabled) return null;
+  var d = DateTime(now.year, now.month, now.day, _minutesOf(at) ~/ 60, _minutesOf(at) % 60);
+  while (d.weekday != DateTime.sunday || !d.isAfter(now)) {
+    d = DateTime(d.year, d.month, d.day + 1, d.hour, d.minute);
+  }
+  final when = applyQuietHours(d, settings.quietFrom, settings.quietTo);
+  final key = '${when.year}-${when.month}-${when.day}';
+  return ScheduledReminder(
+    id: reminderIdFor('weekly:$key'),
+    occurrenceId: '',
+    title: 'Haftalik sharh',
+    body: 'Hafta qanday o‘tdi? Natijalarni ko‘rib, keyingi haftani moslang.',
+    at: when,
+    channel: settings.channel,
+  );
 }

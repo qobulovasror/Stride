@@ -22,7 +22,7 @@ export async function loadSnapshot(db: Db, planId: string, versionId: string): P
   const actions = await db.query(
     `select a.stable_key, p.stable_key as phase_key, a.title, a.domain, a.purpose, a.why_for_you,
             a.why_is_ai_guess, a.how_steps, a.planned_quantity, a.duration_min, a.equipment, a.preparation,
-            a.constraint_note, a.minimal_variant, a.tracked_metrics, a.schedule_rule, a.review_condition,
+            a.constraint_note, a.minimal_variant, a.cue, a.tracked_metrics, a.schedule_rule, a.review_condition,
             a.locked_by_user, a.evidence_claim_ids, a.origin_id
      from action_definitions a left join phases p on p.id = a.phase_id
      where a.plan_version_id = $1 order by a.stable_key`, [versionId],
@@ -44,7 +44,7 @@ export async function loadSnapshot(db: Db, planId: string, versionId: string): P
       howSteps: r.how_steps, plannedQuantity: r.planned_quantity ?? undefined,
       durationMin: r.duration_min ?? undefined, equipment: r.equipment ?? undefined,
       preparation: r.preparation ?? undefined, constraintNote: r.constraint_note ?? undefined,
-      minimalVariant: r.minimal_variant ?? undefined, trackedMetrics: r.tracked_metrics,
+      minimalVariant: r.minimal_variant ?? undefined, cue: r.cue ?? undefined, trackedMetrics: r.tracked_metrics,
       scheduleRule: r.schedule_rule, reviewCondition: r.review_condition ?? undefined,
       lockedByUser: r.locked_by_user, evidenceClaimIds: r.evidence_claim_ids,
       originId: r.origin_id ?? undefined,
@@ -90,14 +90,15 @@ export async function createVersion(c: PoolClient, a: CreateVersionArgs): Promis
       `insert into action_definitions
         (plan_version_id, user_id, phase_id, stable_key, title, domain, purpose, why_for_you, why_is_ai_guess,
          how_steps, planned_quantity, duration_min, equipment, preparation, constraint_note, minimal_variant,
-         tracked_metrics, schedule_rule, review_condition, locked_by_user, evidence_claim_ids, origin_id)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+         tracked_metrics, schedule_rule, review_condition, locked_by_user, evidence_claim_ids, origin_id, cue)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
       [versionId, a.userId, d.phaseKey ? phaseIds.get(d.phaseKey) ?? null : null, d.stableKey, d.title, d.domain,
-       d.purpose ?? null, d.whyForYou ?? null, d.whyIsAiGuess, JSON.stringify(d.howSteps),
-       d.plannedQuantity ? JSON.stringify(d.plannedQuantity) : null, d.durationMin ?? null, d.equipment ?? null,
-       d.preparation ?? null, d.constraintNote ?? null, d.minimalVariant ?? null,
+       // Bo'sh matn — maydonni tozalash (qisman tahrirda yuborilmagan maydon o'zgarmaydi).
+       d.purpose || null, d.whyForYou || null, d.whyIsAiGuess, JSON.stringify(d.howSteps),
+       d.plannedQuantity ? JSON.stringify(d.plannedQuantity) : null, d.durationMin ?? null, d.equipment || null,
+       d.preparation || null, d.constraintNote || null, d.minimalVariant || null,
        JSON.stringify(d.trackedMetrics), JSON.stringify(d.scheduleRule), d.reviewCondition ?? null,
-       d.lockedByUser, d.evidenceClaimIds, d.originId ?? null],
+       d.lockedByUser, d.evidenceClaimIds, d.originId ?? null, d.cue || null],
     );
   }
   return versionId;

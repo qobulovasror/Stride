@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucketOf, summarize, weeklySeries, type OccurrenceRecord } from '../../src/domain/stats.js';
+import { bucketOf, consistency, summarize, weeklySeries, type OccurrenceRecord } from '../../src/domain/stats.js';
 
 function rec(p: Partial<OccurrenceRecord>): OccurrenceRecord {
   return {
@@ -75,5 +75,28 @@ describe('bir qayd ikki marta sanalmaydi', () => {
     expect(s.total).toBe(1);
     expect(s.counts.done).toBe(1);
     expect(weeklySeries([one, { ...one }], FROM, TO, TODAY)[0]!.done).toBe(1);
+  });
+});
+
+describe('izchillik (7 / 28 kun)', () => {
+  it('bajarilgan va qisman / kutilgan; dam va kelajak hisobga olinmaydi; bitta o‘tkazish nolga tushirmaydi', () => {
+    const today = '2026-09-28';
+    const days = ['2026-09-22', '2026-09-23', '2026-09-24', '2026-09-25', '2026-09-26', '2026-09-27'];
+    const recs = [
+      ...days.map((d, i) => rec({
+        occurrenceKey: `k${i}`, scheduledDate: d, originalDate: d,
+        status: i === 2 ? 'skipped' : i === 4 ? 'partial' : 'done', hasRecord: true,
+      })),
+      rec({ occurrenceKey: 'rest', scheduledDate: '2026-09-21', originalDate: '2026-09-21', status: 'rest', isRest: true }),
+      rec({ occurrenceKey: 'future', scheduledDate: '2026-09-28', originalDate: '2026-09-28' }),
+      rec({ occurrenceKey: 'old', scheduledDate: '2026-09-10', originalDate: '2026-09-10' }),
+      rec({ occurrenceKey: 'b1', actionStableKey: 'b', actionTitle: 'B', scheduledDate: '2026-09-27', originalDate: '2026-09-27' }),
+    ];
+    const c = consistency(recs, today);
+    expect(c.last7).toMatchObject({ completed: 5, expected: 7 });
+    expect(c.last28).toMatchObject({ completed: 5, expected: 8 });
+    // Eng past izchillik birinchi — e'tibor talab qiladigan amal tepada.
+    expect(c.byAction[0]!.stableKey).toBe('b');
+    expect(c.byAction[0]!.last7.pct).toBe(0);
   });
 });

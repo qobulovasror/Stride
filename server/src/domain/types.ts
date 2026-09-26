@@ -92,6 +92,8 @@ const actionFields = z.object({
   preparation: z.string().max(1000).optional(),
   constraintNote: z.string().max(1000).optional(),
   minimalVariant: z.string().max(500).optional(),
+  /** "Agar–unda" signali: amal qaysi odat/vaziyatdan keyin bajariladi (masalan "Nonushtadan keyin"). */
+  cue: z.string().max(300).optional(),
   trackedMetrics: z.array(trackedMetric),
   scheduleRule,
   reviewCondition: z.string().max(500).optional(),

@@ -21,6 +21,7 @@ class ActionOccurrence {
     this.preparation,
     this.constraintNote,
     this.minimalVariant,
+    this.cue,
     this.trackedMetrics = const [],
     this.lockedByUser = false,
     this.originId,
@@ -49,6 +50,9 @@ class ActionOccurrence {
   final String? preparation;
   final String? constraintNote;
   final String? minimalVariant;
+
+  /// "Agar–unda" signali: qaysi vaziyatdan keyin bajariladi (masalan "Nonushtadan keyin").
+  final String? cue;
   final List<Map<String, dynamic>> trackedMetrics;
   final bool lockedByUser;
   final String? originId;
@@ -95,6 +99,7 @@ class ActionOccurrence {
         preparation: j['preparation'] as String?,
         constraintNote: j['constraint_note'] as String?,
         minimalVariant: j['minimal_variant'] as String?,
+        cue: j['cue'] as String?,
         trackedMetrics: _list(j['tracked_metrics']),
         lockedByUser: j['locked_by_user'] == true,
         originId: j['origin_id'] as String?,
@@ -113,7 +118,7 @@ class ActionOccurrence {
         'how_steps': jsonEncode(howSteps),
         'planned_quantity': plannedQuantity == null ? null : jsonEncode(plannedQuantity),
         'equipment': equipment, 'preparation': preparation, 'constraint_note': constraintNote,
-        'minimal_variant': minimalVariant, 'tracked_metrics': jsonEncode(trackedMetrics),
+        'minimal_variant': minimalVariant, 'cue': cue, 'tracked_metrics': jsonEncode(trackedMetrics),
         'locked_by_user': lockedByUser ? 1 : 0, 'origin_id': originId,
         'is_rest': isRest ? 1 : 0, 'has_conflict': hasConflict ? 1 : 0,
         'moved_count': movedCount, 'events': jsonEncode(events),
@@ -132,6 +137,7 @@ class ActionOccurrence {
         howSteps: _list(r['how_steps']), plannedQuantity: _map(r['planned_quantity']),
         equipment: r['equipment'] as String?, preparation: r['preparation'] as String?,
         constraintNote: r['constraint_note'] as String?, minimalVariant: r['minimal_variant'] as String?,
+        cue: r['cue'] as String?,
         trackedMetrics: _list(r['tracked_metrics']),
         lockedByUser: (r['locked_by_user'] as int? ?? 0) == 1,
         originId: r['origin_id'] as String?,

@@ -23,6 +23,7 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
   late final _purpose = TextEditingController(text: '${widget.existing?['purpose'] ?? ''}');
   late final _why = TextEditingController(text: '${widget.existing?['whyForYou'] ?? ''}');
   late final _minimal = TextEditingController(text: '${widget.existing?['minimalVariant'] ?? ''}');
+  late final _cue = TextEditingController(text: '${widget.existing?['cue'] ?? ''}');
   late final _duration = TextEditingController(
       text: widget.existing?['durationMin'] == null ? '' : '${widget.existing!['durationMin']}');
   late final _time = TextEditingController(
@@ -41,7 +42,7 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
 
   @override
   void dispose() {
-    for (final c in [_title, _purpose, _why, _minimal, _duration, _time]) {
+    for (final c in [_title, _purpose, _why, _minimal, _cue, _duration, _time]) {
       c.dispose();
     }
     super.dispose();
@@ -71,9 +72,11 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
       final fields = <String, dynamic>{
         'title': _title.text.trim(),
         'domain': _domain,
-        if (_purpose.text.trim().isNotEmpty) 'purpose': _purpose.text.trim(),
-        if (_why.text.trim().isNotEmpty) 'whyForYou': _why.text.trim(),
-        if (_minimal.text.trim().isNotEmpty) 'minimalVariant': _minimal.text.trim(),
+        // Tahrirda bo'sh maydon ham yuboriladi: server uni tozalaydi (aks holda eski qiymat qolardi).
+        if (!_isNew || _purpose.text.trim().isNotEmpty) 'purpose': _purpose.text.trim(),
+        if (!_isNew || _why.text.trim().isNotEmpty) 'whyForYou': _why.text.trim(),
+        if (!_isNew || _minimal.text.trim().isNotEmpty) 'minimalVariant': _minimal.text.trim(),
+        if (!_isNew || _cue.text.trim().isNotEmpty) 'cue': _cue.text.trim(),
         if (int.tryParse(_duration.text.trim()) != null) 'durationMin': int.parse(_duration.text.trim()),
         'scheduleRule': _scheduleRule(),
         'lockedByUser': _locked,
@@ -223,6 +226,17 @@ class _ActionEditorScreenState extends ConsumerState<ActionEditorScreen> {
                   ),
               ]),
             ],
+            const SizedBox(height: Space.md),
+            // "Agar–unda" rejalash: aniq vaziyatga bog'langan niyat bajarilish ehtimolini oshiradi.
+            TextField(
+              controller: _cue,
+              maxLength: 300,
+              decoration: const InputDecoration(
+                labelText: 'Qachon? (signal)',
+                hintText: 'Masalan: Nonushtadan keyin · Ishdan qaytgach',
+                helperText: 'Amalni kundalik odatingizga bog‘lang — shunda unutish qiyinroq.',
+              ),
+            ),
             const SizedBox(height: Space.md),
             TextField(controller: _minimal, decoration: const InputDecoration(labelText: S.minimalVariant)),
             const SizedBox(height: Space.md),

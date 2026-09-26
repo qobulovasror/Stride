@@ -93,13 +93,50 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     });
   }
 
-  Future<void> _finish(String status) async {
+  /// O'tkazib yuborish sababi (BCT 1.2 muammoni hal qilish): AI keyingi taklifda to'siqni hisobga oladi.
+  Future<void> _skip() async {
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, Space.sm),
+            child: Text('Nima xalaqit berdi? (ixtiyoriy)'),
+          ),
+          for (final r in skipReasons.entries)
+            ListTile(title: Text(r.value), onTap: () => Navigator.pop(ctx, r.key)),
+          ListTile(title: const Text('Aytmayman'), onTap: () => Navigator.pop(ctx, '')),
+        ]),
+      ),
+    );
+    if (reason == null) return; // oyna yopildi — hech narsa yozilmaydi
+    await _finish('skipped', skipReason: reason.isEmpty ? null : reason);
+  }
+
+  static const skipReasons = {
+    'time': 'Vaqt yetmadi',
+    'fatigue': 'Charchoq yoki uyqusizlik',
+    'pain': 'Og‘riq yoki kasallik',
+    'motivation': 'Xohish bo‘lmadi',
+    'environment': 'Sharoit yoki jihoz yo‘q',
+    'forgot': 'Esdan chiqdi',
+  };
+
+  Future<void> _finish(String status, {String? skipReason}) async {
     // Ikki marta bosish ikki xil qayd (va soxta to'qnashuv) yaratmasin.
     if (_saving) return;
     setState(() => _saving = true);
     _noteDebounce?.cancel();
     final d = _draft!;
-    final payload = _buildPayload(d);
+    final minimal = await ref.read(localDbProvider).minimalChoices();
+    final payload = {
+      ..._buildPayload(d),
+      'skipReason': ?skipReason,
+      // Yengil variant faqat haqiqatan bajarilgan (to'liq yoki qisman) natijaga yoziladi.
+      if (minimal[widget.occurrence.id] == widget.occurrence.scheduledDate && (status == 'done' || status == 'partial'))
+        'variant': 'minimal',
+    };
     try {
       await ref.read(repositoryProvider).recordCompletion(
             occurrenceId: widget.occurrence.id,
@@ -199,7 +236,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ),
             const SizedBox(height: Space.sm),
             TextButton(
-              onPressed: _saving ? null : () => _finish('skipped'),
+              onPressed: _saving ? null : _skip,
               child: const Text(S.skipped),
             ),
             const SizedBox(height: Space.sm),
@@ -619,22 +656,40 @@ class _DifficultyPicker extends StatelessWidget {
   final int? value;
   final ValueChanged<int?> onChanged;
 
+  /// Shkala ma'nosi yozilgan: 1 = juda oson … 5 = juda qiyin (raqamning o'zi ma'no bermaydi).
+  static const labels = ['', 'Juda oson', 'Oson', 'O‘rtacha', 'Qiyin', 'Juda qiyin'];
+
   @override
-  Widget build(BuildContext context) => Wrap(
-        spacing: Space.sm,
-        children: [
-          for (var i = 1; i <= 5; i++)
-            ChoiceChip(
-              label: SizedBox(
-                width: 36,
-                height: 28,
-                child: Center(child: Text('$i', style: const TextStyle(fontSize: 15))),
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(
+          spacing: Space.sm,
+          children: [
+            for (var i = 1; i <= 5; i++)
+              Semantics(
+                label: '$i — ${labels[i]}',
+                excludeSemantics: true,
+                selected: value == i,
+                button: true,
+                // Ichki semantika olib tashlangani uchun TalkBack bosishi shu yerda beriladi.
+                onTap: () => onChanged(value == i ? null : i),
+                child: ChoiceChip(
+                  label: SizedBox(
+                    width: 36,
+                    height: 28,
+                    child: Center(child: Text('$i', style: const TextStyle(fontSize: 15))),
+                  ),
+                  selected: value == i,
+                  onSelected: (s) => onChanged(s ? i : null),
+                  selectedColor: context.c.accent,
+                  labelStyle: TextStyle(color: value == i ? context.c.onAccent : context.c.text),
+                ),
               ),
-              selected: value == i,
-              onSelected: (s) => onChanged(s ? i : null),
-              selectedColor: context.c.accent,
-              labelStyle: TextStyle(color: value == i ? context.c.onAccent : context.c.text),
-            ),
-        ],
-      );
+          ],
+        ),
+        const SizedBox(height: Space.xs),
+        Text(
+          value == null ? '1 — juda oson · 5 — juda qiyin' : '$value — ${labels[value!]}',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ]);
 }

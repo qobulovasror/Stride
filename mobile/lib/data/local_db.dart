@@ -13,11 +13,12 @@ class LocalDb {
     final dir = path ?? p.join(await getDatabasesPath(), 'stride.db');
     final d = await openDatabase(
       dir,
-      version: 3,
+      version: 4,
       onConfigure: (db) => db.execute('pragma foreign_keys = on'),
       onUpgrade: (db, from, to) async {
         if (from < 2) await db.execute(_failedRecordsDdl);
         if (from < 3) await db.execute('alter table outbox add column next_attempt_at text');
+        if (from < 4) await db.execute('alter table occurrences add column cue text');
       },
       onCreate: (db, _) async {
         await db.execute('create table kv (k text primary key, v text not null)');
@@ -28,7 +29,7 @@ class LocalDb {
             status text not null, title text not null, domain text,
             purpose text, why_for_you text, why_is_ai_guess integer default 0,
             how_steps text, planned_quantity text, equipment text, preparation text,
-            constraint_note text, minimal_variant text, tracked_metrics text,
+            constraint_note text, minimal_variant text, cue text, tracked_metrics text,
             locked_by_user integer default 0, origin_id text,
             is_rest integer default 0, has_conflict integer default 0,
             moved_count integer default 0, events text)''');
@@ -76,6 +77,23 @@ class LocalDb {
       db.insert('kv', {'k': key, 'v': value}, conflictAlgorithm: ConflictAlgorithm.replace);
 
   Future<void> remove(String key) => db.delete('kv', where: 'k = ?', whereArgs: [key]);
+
+  /// "Vaqt kam" bilan yengil variantga o'tkazilgan sessiyalar. Bu faqat tanlov — qayd emas:
+  /// natija foydalanuvchi haqiqatan bajargandan keyin yoziladi.
+  /// `{sessiyaId: sana}` — tanlov faqat o'sha sana uchun; sessiya ko'chirilsa amal qilmaydi.
+  Future<Map<String, String>> minimalChoices() async {
+    final raw = await get('minimal_choices');
+    if (raw == null) return {};
+    final decoded = jsonDecode(raw);
+    return decoded is Map ? decoded.map((k, v) => MapEntry('$k', '$v')) : {};
+  }
+
+  Future<void> chooseMinimal(Iterable<ActionOccurrence> items, {required String today}) async {
+    final all = await minimalChoices()
+      ..removeWhere((_, date) => date.compareTo(today) < 0) // o'tgan kunlar tozalanadi
+      ..addAll({for (final o in items) o.id: o.scheduledDate});
+    await set('minimal_choices', jsonEncode(all));
+  }
 
   // -------------------------------------------------------- occurrences
 

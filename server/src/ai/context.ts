@@ -22,6 +22,8 @@ export interface AiContext {
   series: ReturnType<typeof weeklySeries>;
   today: IsoDate;
   declinedPatterns: string[];
+  /** Oxirgi qaydlardan sifat signallari: qiyinlik, o'tkazish sababi, izohlar (ruxsat doirasida). */
+  feedback: Array<{ stableKey: string; avgDifficulty: number | null; skipReasons: Record<string, number>; notes: string[] }>;
   /** Ruxsat berilmagani uchun kontekstdan chiqarilgan qismlar. */
   withheld: string[];
   consents: ConsentMap;
@@ -71,6 +73,7 @@ export async function buildAiContext(
   let allowedActionKeys: Set<string> | null = null;
 
   let snapshot: PlanSnapshot | null = null;
+  let feedback: AiContext['feedback'] = [];
   let stats: ReturnType<typeof summarize> | null = null;
   let series: ReturnType<typeof weeklySeries> = [];
 
@@ -91,6 +94,7 @@ export async function buildAiContext(
     const records: OccurrenceRecord[] = all.filter((r) => domainAllowed(r.domain, consents));
     stats = summarize(records, from, to, today);
     series = weeklySeries(records, from, to, today);
+    feedback = await loadFeedback(db, userId, plan.id, from, to, consents);
   }
 
   return {
@@ -99,6 +103,7 @@ export async function buildAiContext(
     stats,
     series,
     today,
+    feedback,
     facts: facts.rows.map((f) => ({
       category: f.category as string, label: f.label as string, value: f.value as string,
       confidence: f.confidence as string,
@@ -144,6 +149,19 @@ export function renderContext(ctx: AiContext): string {
     for (const a of ctx.stats.byAction) lines.push(`  ${a.stableKey}: ${JSON.stringify(a.counts)}`);
     lines.push('</statistika>');
   }
+  if (ctx.feedback.length) {
+    // Amershi G13: foydalanuvchi xulqidan o'rganish — faqat sanalar, sabablar va qisqa izohlar.
+    lines.push('<qaydlar manba="foydalanuvchi izohlari">');
+    for (const f of ctx.feedback) {
+      const parts = [
+        f.avgDifficulty !== null ? `o‘rtacha qiyinlik ${f.avgDifficulty}/5` : null,
+        Object.keys(f.skipReasons).length ? `o‘tkazish sabablari ${JSON.stringify(f.skipReasons)}` : null,
+        f.notes.length ? `izohlar: ${f.notes.map((x) => `"${n(x)}"`).join('; ')}` : null,
+      ].filter(Boolean);
+      lines.push(`  ${f.stableKey}: ${parts.join(' · ')}`);
+    }
+    lines.push('</qaydlar>');
+  }
   if (ctx.declinedPatterns.length) {
     lines.push(`<rad_etilgan>${ctx.declinedPatterns.join(', ')}</rad_etilgan>`);
   }
@@ -154,6 +172,40 @@ export function renderContext(ctx: AiContext): string {
   return lines.join('\n');
 }
 
+
+/** Mobil `SessionScreen.skipReasons` bilan bir xil. */
+const SKIP_REASONS = new Set(['time', 'fatigue', 'pain', 'motivation', 'environment', 'forgot']);
+
+/** Qiyinlik (1 oson … 5 juda qiyin), o'tkazish sababi va oxirgi 3 izoh — ruxsat berilgan sohalar bo'yicha. */
+async function loadFeedback(db: Db, userId: string, planId: string, from: IsoDate, to: IsoDate, consents: ConsentMap) {
+  const r = await db.query(
+    `select o.action_stable_key as key, a.domain, e.difficulty, e.note,
+            e.actual_payload->>'skipReason' as skip_reason, e.recorded_at
+       from completion_events e
+       join scheduled_occurrences o on o.id = e.occurrence_id
+       -- Inner join: sohasi noma'lum qayd ruxsat tekshiruvidan "boshqa" deb o'tib ketmasin.
+       join action_definitions a on a.plan_version_id = o.plan_version_id and a.stable_key = o.action_stable_key
+      where e.user_id = $1 and o.plan_id = $2 and e.superseded_by is null and o.archived_at is null
+        and o.scheduled_date between $3 and $4
+      order by e.recorded_at desc limit 300`,
+    [userId, planId, from, to],
+  );
+  const by = new Map<string, { d: number[]; skip: Map<string, number>; notes: string[] }>();
+  for (const row of r.rows) {
+    if (!domainAllowed(row.domain, consents)) continue;
+    const x = by.get(row.key) ?? { d: [], skip: new Map(), notes: [] };
+    if (row.difficulty) x.d.push(row.difficulty);
+    // Sabab mijozdan erkin matn bo'lib keladi: faqat ma'lum ro'yxat promptga kiradi (injection yo'q).
+    if (SKIP_REASONS.has(row.skip_reason)) x.skip.set(row.skip_reason, (x.skip.get(row.skip_reason) ?? 0) + 1);
+    if (row.note && x.notes.length < 3) x.notes.push(Array.from(String(row.note)).slice(0, 200).join(''));
+    by.set(row.key, x);
+  }
+  return [...by].map(([stableKey, x]) => ({
+    stableKey,
+    avgDifficulty: x.d.length ? Math.round((x.d.reduce((a, b) => a + b, 0) / x.d.length) * 10) / 10 : null,
+    skipReasons: Object.fromEntries(x.skip), notes: x.notes,
+  })).filter((f) => f.avgDifficulty !== null || f.notes.length || Object.keys(f.skipReasons).length);
+}
 
 /**
  * `pattern_key` ko'rinishlari: `update_action:<stableKey>`, `remove_action:<stableKey>`,

@@ -80,6 +80,10 @@ final statsProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, St
   return ref.watch(repositoryProvider).stats(planId: planId);
 });
 
+final minimalChoicesProvider = FutureProvider.autoDispose<Map<String, String>>((ref) {
+  return ref.watch(localDbProvider).minimalChoices();
+});
+
 final sessionDraftsProvider = FutureProvider.autoDispose<List<SessionDraft>>((ref) {
   return ref.watch(localDbProvider).allDrafts();
 });

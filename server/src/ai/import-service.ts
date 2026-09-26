@@ -319,6 +319,7 @@ export async function activateImport(ctx: { userId: string; timezone: string }, 
         plannedQuantity: a.plannedQuantity ?? undefined,
         durationMin: a.durationMin ?? undefined, equipment: a.equipment ?? undefined,
         preparation: a.preparation ?? undefined, minimalVariant: a.minimalVariant ?? undefined,
+        cue: a.cue ?? undefined,
         trackedMetrics: defaultMetrics(a.domain), scheduleRule: a.scheduleRule,
         // Foydalanuvchi tuzatishi oxirida qo'llanadi.
         ...(edits.get(a.stableKey) ?? {}),

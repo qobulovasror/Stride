@@ -63,17 +63,15 @@ class _AdjustTodaySheetState extends ConsumerState<AdjustTodaySheet> {
             icon: Icons.bolt_outlined,
             title: S.noTimeToday,
             subtitle: flexible.any((o) => o.minimalVariant != null)
-                ? 'Yengilroq variant bor amallar shunga o‘tadi.'
+                ? 'Yengilroq variant bor amallar shunga o‘tadi. Natija bajargandan keyin yoziladi.'
                 : 'Yengilroq variant ko‘rsatilmagan amallar o‘zgarmaydi.',
             busy: _busy == 'short',
+            // Faqat tanlov: hali hech narsa bajarilmagan, shuning uchun qayd yozilmaydi.
             onTap: () => _run('short', () async {
-              for (final o in flexible.where((x) => x.minimalVariant != null)) {
-                await repo.recordCompletion(
-                  occurrenceId: o.id, status: 'partial',
-                  actualPayload: {'variant': 'minimal', 'text': o.minimalVariant},
-                  note: 'Vaqt kam: yengilroq variant',
-                );
-              }
+              await ref.read(localDbProvider).chooseMinimal(
+                flexible.where((x) => x.minimalVariant != null), today: widget.date,
+              );
+              ref.invalidate(minimalChoicesProvider);
             }),
           ),
           _Option(

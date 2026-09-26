@@ -7,13 +7,18 @@ import '../../theme/tokens.dart';
 import '../widgets/common.dart';
 import 'weekly_review_screen.dart';
 
+/// Bir nechta faol reja bo'lsa, foydalanuvchi qaysi birini ko'rishini tanlaydi.
+final resultsPlanProvider = StateProvider<String?>((_) => null);
+
 class ResultsScreen extends ConsumerWidget {
   const ResultsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(plansProvider);
-    final planId = plans.valueOrNull?.isNotEmpty == true ? plans.valueOrNull!.first.id : null;
+    final list = plans.valueOrNull ?? const [];
+    final chosen = ref.watch(resultsPlanProvider);
+    final planId = list.any((p) => p.id == chosen) ? chosen : (list.isNotEmpty ? list.first.id : null);
     final stats = ref.watch(statsProvider(planId));
     final t = Theme.of(context).textTheme;
 
@@ -35,6 +40,15 @@ class ResultsScreen extends ConsumerWidget {
                   label: const Text(S.weeklyReview),
                 ),
             ]),
+            if (list.length > 1) ...[
+              const SizedBox(height: Space.sm),
+              DropdownButton<String>(
+                value: planId,
+                isExpanded: true,
+                items: [for (final p in list) DropdownMenuItem(value: p.id, child: Text(p.goalTitle ?? p.title))],
+                onChanged: (v) => ref.read(resultsPlanProvider.notifier).state = v,
+              ),
+            ],
             const SizedBox(height: Space.lg),
             stats.when(
               loading: () => const LoadingState(),
@@ -72,7 +86,27 @@ class _StatsBody extends StatelessWidget {
       );
     }
 
+    final goal = data['goal'] is Map ? Map<String, dynamic>.from(data['goal'] as Map) : null;
+    final cons = data['consistency'] is Map ? Map<String, dynamic>.from(data['consistency'] as Map) : null;
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // Maqsad va uning mezoni — natija shunga nisbatan o'qiladi (BCT 1.6).
+      if (goal != null) ...[
+        StrideCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Maqsad: ${goal['title']}', style: t.titleMedium),
+            if (goal['outcomeCriterion'] != null) ...[
+              const SizedBox(height: Space.xs),
+              Text('Natija mezoni: ${goal['outcomeCriterion']}', style: t.bodyMedium),
+            ],
+          ]),
+        ),
+        const SizedBox(height: Space.lg),
+      ],
+      if (cons != null) ...[
+        _ConsistencyCard(data: cons),
+        const SizedBox(height: Space.lg),
+      ],
       // Ma'lumot qamrovi, birlik va davr doimo ko'rinadi.
       StrideCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -98,6 +132,8 @@ class _StatsBody extends StatelessWidget {
       if (series.isNotEmpty) ...[
         const SectionTitle('Haftalar bo‘yicha'),
         _WeekBars(series: series),
+        const SizedBox(height: Space.sm),
+        const _Legend(),
         const SizedBox(height: Space.lg),
       ],
       if (notes.isNotEmpty) ...[
@@ -138,6 +174,66 @@ class _StatsBody extends StatelessWidget {
             ),
           ),
       ],
+    ]);
+  }
+}
+
+/// Izchillik: "oxirgi 7 / 28 kunda N tadan M tasi" — ketma-ketlik emas, bitta o'tkazish nolga tushirmaydi.
+class _ConsistencyCard extends StatelessWidget {
+  const _ConsistencyCard({required this.data});
+  final Map<String, dynamic> data;
+
+  static String _line(Map w) => w['expected'] == 0
+      ? 'qayd kutilgan sessiya yo‘q'
+      : '${w['expected']} tadan ${w['completed']} tasi (${w['pct']}%)';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final by = (data['byAction'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    return StrideCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Izchillik', style: t.titleMedium),
+        const SizedBox(height: Space.xs),
+        Text('Oxirgi 7 kun: ${_line(data['last7'] as Map)}', style: t.bodyLarge),
+        Text('Oxirgi 28 kun: ${_line(data['last28'] as Map)}', style: t.bodyLarge),
+        const SizedBox(height: Space.xs),
+        Text('Odat bir necha oyda shakllanadi; bitta o‘tkazib yuborish natijani buzmaydi.', style: t.bodyMedium),
+        if (by.isNotEmpty) ...[
+          const SizedBox(height: Space.md),
+          for (final a in by.take(8))
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.xs),
+              child: Row(children: [
+                Expanded(child: Text('${a['title']}', style: t.bodyLarge)),
+                Text(
+                  (a['last28'] as Map)['expected'] == 0 ? '—' : '${(a['last28'] as Map)['completed']}/${(a['last28'] as Map)['expected']}',
+                  style: t.labelLarge,
+                ),
+              ]),
+            ),
+        ],
+      ]),
+    );
+  }
+}
+
+/// WCAG 1.4.1: ustun ranglari ma'nosi matn bilan ham yozilgan.
+class _Legend extends StatelessWidget {
+  const _Legend();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(Color c, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 12, height: 12, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: Space.xs),
+          Text(label, style: Theme.of(context).textTheme.bodyMedium),
+        ]);
+    return Wrap(spacing: Space.md, runSpacing: Space.xs, children: [
+      item(context.c.accent, S.statusLabel('done')),
+      item(context.c.warning, S.statusLabel('partial')),
+      item(context.c.textSecondary, S.statusLabel('skipped')),
+      item(context.c.outline, S.statusLabel('no_record')),
     ]);
   }
 }

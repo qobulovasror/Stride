@@ -6,6 +6,8 @@ import '../../l10n/strings.dart';
 import '../../state/providers.dart';
 import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
+import '../plan/import_screen.dart';
+import '../plan/manual_plan_screen.dart';
 import '../settings/settings_screen.dart';
 import '../widgets/common.dart';
 import 'action_detail_screen.dart';
@@ -129,6 +131,19 @@ class _Body extends ConsumerWidget {
             icon: Icons.event_available_outlined,
             title: S.nothingToday,
             body: S.emptyPlanHint,
+            // Birinchi foydaga tez yetish: rejani shu yerning o'zidan kiritish.
+            action: Column(children: [
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen())),
+                icon: const Icon(Icons.upload_file_outlined, size: 18),
+                label: const Text('Reja kiritish'),
+              ),
+              const SizedBox(height: Space.sm),
+              TextButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ManualPlanScreen())),
+                child: const Text('Qo‘lda reja tuzish'),
+              ),
+            ]),
           )
         else if (next != null)
           _NextActionCard(occurrence: next)
@@ -171,6 +186,7 @@ class _NextActionCard extends ConsumerWidget {
     final o = occurrence;
     final draftAsync = ref.watch(sessionDraftsProvider);
     final hasDraft = draftAsync.valueOrNull?.any((d) => d.occurrenceId == o.id) ?? false;
+    final minimal = ref.watch(minimalChoicesProvider).valueOrNull?[o.id] == o.scheduledDate && o.minimalVariant != null;
     final t = Theme.of(context).textTheme;
 
     // Tartib: vaqt -> vazifa -> qisqa mazmun -> tafsilot -> boshlash.
@@ -193,6 +209,15 @@ class _NextActionCard extends ConsumerWidget {
         ]),
         const SizedBox(height: Space.sm),
         Text(o.title, style: t.headlineSmall),
+        // "Agar–unda" signali vaqt bilan birga ko'rinadi — amal odatga bog'lanadi.
+        if (o.cue != null && o.cue!.isNotEmpty) ...[
+          const SizedBox(height: Space.sm),
+          _InlineNote(icon: Icons.link, label: 'Qachon', text: o.cue!),
+        ],
+        if (minimal) ...[
+          const SizedBox(height: Space.sm),
+          _InlineNote(icon: Icons.bolt_outlined, label: 'Bugun yengil variant', text: o.minimalVariant!),
+        ],
         if (o.purpose != null) ...[
           const SizedBox(height: Space.sm),
           Text(o.purpose!, style: t.bodyLarge),

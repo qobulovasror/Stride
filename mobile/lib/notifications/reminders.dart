@@ -152,10 +152,13 @@ class Reminders {
           android: AndroidNotificationDetails(
             r.channel,
             _channels.firstWhere((c) => c.id == r.channel, orElse: () => _channels.first).name,
-            actions: const [
-              AndroidNotificationAction('start', 'Boshlash'),
-              AndroidNotificationAction('snooze', 'Keyinga surish'),
-            ],
+            // Yig'ma va haftalik eslatma aniq sessiyaga bog'lanmagan — tugmalarsiz.
+            actions: r.occurrenceId.isEmpty
+                ? null
+                : const [
+                    AndroidNotificationAction('start', 'Boshlash'),
+                    AndroidNotificationAction('snooze', 'Keyinga surish'),
+                  ],
           ),
         ),
         payload: r.occurrenceId,

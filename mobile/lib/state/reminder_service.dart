@@ -11,7 +11,7 @@ const _kReminderSettings = 'reminder_settings';
 
 /// Eslatma sozlamalari lokal keshlanadi: internet bo'lmaganda ham
 /// rejalashtirish ishlashi kerak.
-Future<ReminderSettings> loadReminderSettings(Repository repo, LocalDb db) async {
+Future<ReminderSettings> loadReminderSettings(Repository repo, LocalDb db, {String channel = 'daily_action'}) async {
   try {
     final r = await repo.reminderSettings();
     await db.set(_kReminderSettings, jsonEncode(r['reminders']));
@@ -20,15 +20,16 @@ Future<ReminderSettings> loadReminderSettings(Repository repo, LocalDb db) async
   }
   final raw = await db.get(_kReminderSettings);
   final list = raw == null ? const [] : (jsonDecode(raw) as List);
-  final daily = list
+  final rows = list
       .whereType<Map>()
       .map((e) => Map<String, dynamic>.from(e))
-      .where((e) => e['channel'] == 'daily_action')
+      .where((e) => e['channel'] == channel)
       .toList();
-  if (daily.isEmpty) {
-    return const ReminderSettings(channel: 'daily_action', enabled: true, quietFrom: '22:30', quietTo: '07:00');
+  if (rows.isEmpty) {
+    // Haftalik sharh standart holatda o'chiq (server ham shunday yaratadi).
+    return ReminderSettings(channel: channel, enabled: channel != 'weekly_review', quietFrom: '22:30', quietTo: '07:00');
   }
-  return ReminderSettings.fromJson(daily.first);
+  return ReminderSettings.fromJson(rows.first);
 }
 
 /// Eslatma rejasi uchun kerakli oynani yuklaydi va rejani tuzadi.
@@ -47,11 +48,15 @@ Future<List<ScheduledReminder>> buildReminderSyncPlan({
   final until = isoOf(DateTime.parse(today).add(Duration(days: days)));
   // `range` javobni lokal bazaga keshlaydi va offline holatda keshdan qaytaradi.
   final occurrences = await repo.range(today, until);
-  return buildReminderPlan(
-    occurrences: occurrences,
-    settings: settings,
-    now: now ?? DateTime.now(),
+  final t = now ?? DateTime.now();
+  final weekly = buildWeeklyReviewReminder(
+    settings: await loadReminderSettings(repo, db, channel: 'weekly_review'), now: t,
   );
+  return [
+    ...buildReminderPlan(occurrences: occurrences, settings: settings, now: t),
+    ...buildDigestReminders(occurrences: occurrences, settings: settings, now: t),
+    ?weekly,
+  ];
 }
 
 /// Sessiyalar yoki sozlamalar o'zgarganda chaqiriladi.
