@@ -20,16 +20,26 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Maxfiy ma'lumot loglarga chiqmasligi uchun so'rov tanasi loglanmaydi.
     logger: config.env === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info' },
     bodyLimit: 2 * 1024 * 1024,
-    trustProxy: true,
+    // Standart o'chiq: aks holda mijoz X-Forwarded-For bilan IP limitini aylanib o'tadi.
+    trustProxy: config.trustProxy,
   });
 
-  await app.register(cors, { origin: true });
+  // Mobil ilova CORS ga muhtoj emas; brauzer manbalari faqat aniq ro'yxatdan.
+  await app.register(cors, { origin: config.corsOrigins.length ? config.corsOrigins : false });
   // OAuth rozilik formasi x-www-form-urlencoded yuboradi.
   await app.register(formbody);
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   installErrorHandler(app);
 
-  app.get('/health', async () => ({ ok: true, env: config.env, ai: aiStatus() }));
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    if (!reply.hasHeader('x-frame-options')) reply.header('x-frame-options', 'DENY');
+    if (!reply.hasHeader('referrer-policy')) reply.header('referrer-policy', 'no-referrer');
+    if (config.publicUrl.startsWith('https://')) reply.header('strict-transport-security', 'max-age=31536000');
+  });
+
+  // Ochiq yo'l: muhit va model nomi oshkor qilinmaydi (batafsili `/v1/ai/status` da, token bilan).
+  app.get('/health', async () => ({ ok: true, ai: { available: aiStatus().available } }));
 
   await app.register(authRoutes);
   await app.register(planRoutes);

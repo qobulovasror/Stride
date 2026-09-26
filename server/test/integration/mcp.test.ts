@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { auth, closeApp, importSampleJson, newUser, pool, testApp } from '../helpers.js';
+import { auth, closeApp, consentForm, importSampleJson, newUser, pool, testApp } from '../helpers.js';
 import type { TestUser } from '../helpers.js';
 
 let base: string;
@@ -31,15 +31,10 @@ async function connectOAuth(u: TestUser, scopes: string[], password = 'parol1234
   expect(page.status).toBe(200);
   expect(await page.text()).toContain('Ruxsat berish');
 
-  const form = new URLSearchParams();
-  form.set('client_id', client_id);
-  form.set('redirect_uri', 'http://127.0.0.1:9999/cb');
-  form.set('state', 'xyz');
-  form.set('code_challenge', challenge);
+  const form = await consentForm(base, client_id, challenge, scopes, { state: 'xyz' });
   form.set('email', u.email);
   form.set('password', password);
   form.set('decision', 'allow');
-  for (const s of scopes) form.append('scope', s);
 
   const decision = await fetch(`${base}/oauth/authorize/decision`, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -101,11 +96,10 @@ describe('MCP serveri', () => {
     const { client_id } = await reg.json() as { client_id: string };
     const verifier = randomBytes(40).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const form = new URLSearchParams({
-      client_id, redirect_uri: 'http://127.0.0.1:9999/cb', code_challenge: challenge,
-      email: u.email, password: 'parol12345', decision: 'allow',
-    });
-    form.append('scope', 'plan:read');
+    const form = await consentForm(base, client_id, challenge, ['plan:read']);
+    form.set('email', u.email);
+    form.set('password', 'parol12345');
+    form.set('decision', 'allow');
     const d = await fetch(`${base}/oauth/authorize/decision`, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form, redirect: 'manual',
     });

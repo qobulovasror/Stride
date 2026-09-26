@@ -6,13 +6,48 @@ function req(name: string, fallback?: string): string {
   return v;
 }
 
+const env = process.env.NODE_ENV ?? 'development';
+
+/** Productionda qotirilgan zaxira qiymat bilan ishga tushmaslik kerak. */
+function secret(name: string, devFallback: string): string {
+  const v = process.env[name];
+  if (v) return v;
+  if (env === 'production') throw new Error(`Missing env var: ${name} (production)`);
+  return devFallback;
+}
+
+function list(v: string | undefined): string[] {
+  return (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/** `TRUST_PROXY`: bo'sh/false — proksiga ishonilmaydi; `true` yoki proksi IP/CIDR ro'yxati. */
+function trustProxy(v: string | undefined): boolean | string[] {
+  if (!v || v === 'false') return false;
+  if (v === 'true') return true;
+  return list(v);
+}
+
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`${name} musbat butun son bo'lishi kerak: ${raw}`);
+  return n;
+}
+
 export const config = {
-  env: process.env.NODE_ENV ?? 'development',
+  env,
   port: Number(process.env.PORT ?? 8787),
   host: process.env.HOST ?? '0.0.0.0',
   publicUrl: process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8787}`,
   databaseUrl: req('DATABASE_URL', 'postgres://localhost:5432/stride'),
-  tokenPepper: req('TOKEN_PEPPER', 'dev-only-pepper-change-me'),
+  tokenPepper: secret('TOKEN_PEPPER', 'dev-only-pepper-change-me'),
+  /** Faqat ishonchli teskari proksi ortida yoqiladi; aks holda X-Forwarded-For soxtalashtiriladi. */
+  trustProxy: trustProxy(process.env.TRUST_PROXY),
+  /** Brauzerdan chaqirish uchun ruxsat etilgan manbalar; mobil ilova CORS talab qilmaydi. */
+  corsOrigins: list(process.env.CORS_ORIGINS),
+  /** Kirish, ro'yxat va OAuth yo'llari uchun IP bo'yicha daqiqalik chegara. */
+  authRateLimit: positiveInt('AUTH_RATE_LIMIT', 10),
   ai: {
     /** `mock` hech qanday tarmoqqa chiqmaydi; testlar va demo uchun. */
     provider: (process.env.AI_PROVIDER ?? 'mock') as 'anthropic' | 'mock',

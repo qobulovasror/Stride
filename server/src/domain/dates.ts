@@ -77,3 +77,13 @@ export function localTimeParts(at: Date, timezone: string): { hour: number; minu
 export function todayIn(timezone: string): IsoDate {
   return localDate(new Date(), timezone);
 }
+
+/** IANA vaqt mintaqasi; noto'g'ri qiymat keyin barcha sana hisobida `Intl` xatosini beradi. */
+export function isValidTimezone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}

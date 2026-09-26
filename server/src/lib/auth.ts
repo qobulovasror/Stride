@@ -17,6 +17,9 @@ export const MCP_SCOPES = [
 ] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 
+/** Mobil sessiya muddati (kun); har foydalanishda uzayadi. */
+export const MOBILE_TOKEN_DAYS = 60;
+
 export function bearerOf(req: FastifyRequest): string | null {
   const h = req.headers.authorization;
   if (!h || !h.toLowerCase().startsWith('bearer ')) return null;
@@ -35,7 +38,12 @@ export async function principalFromToken(token: string): Promise<Principal | nul
   );
   const row = r.rows[0];
   if (!row) return null;
-  void pool.query('update access_grants set last_used_at = now() where id = $1', [row.id]).catch(() => {});
+  // Mobil sessiya har foydalanishda uzayadi; MCP tokeni muddati qat'iy.
+  void pool.query(
+    `update access_grants set last_used_at = now(),
+            expires_at = case when kind = 'mobile' then now() + make_interval(days => $2) else expires_at end
+      where id = $1`, [row.id, MOBILE_TOKEN_DAYS],
+  ).catch(() => {});
   return { userId: row.user_id, timezone: row.timezone, kind: row.kind, grantId: row.id, clientId: row.client_id, scopes: row.scopes };
 }
 

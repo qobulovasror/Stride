@@ -29,9 +29,16 @@ async function main() {
   const verifier = randomBytes(40).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
 
+  // Rozilik sahifasidagi imzolangan maydonlar (exp, sig) forma bilan qaytariladi.
+  const qs = new URLSearchParams({
+    client_id, redirect_uri: 'http://127.0.0.1:9999/cb', code_challenge: challenge,
+    code_challenge_method: 'S256', scope: SCOPES.join(' '),
+  });
+  const html = await (await fetch(`${base}/oauth/authorize?${qs}`)).text();
+  const hidden = (n: string) => new RegExp(`name="${n}" value="([^"]*)"`).exec(html)?.[1] ?? '';
   const form = new URLSearchParams({
-    client_id, redirect_uri: 'http://127.0.0.1:9999/cb',
-    code_challenge: challenge, email: email!, password: password!, decision: 'allow',
+    client_id, redirect_uri: 'http://127.0.0.1:9999/cb', code_challenge: challenge,
+    exp: hidden('exp'), sig: hidden('sig'), email: email!, password: password!, decision: 'allow',
   });
   for (const s of SCOPES) form.append('scope', s);
 

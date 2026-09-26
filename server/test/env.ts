@@ -3,3 +3,4 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://stride:s
 process.env.TOKEN_PEPPER = 'test-pepper';
 process.env.AI_PROVIDER = 'mock';
 process.env.DEMO_MODE = 'true';
+process.env.AUTH_RATE_LIMIT = '100000';

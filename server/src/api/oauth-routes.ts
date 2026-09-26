@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { config } from '../lib/config.js';
-import { newToken, tokenHash, verifyPassword } from '../lib/crypto.js';
+import { newToken, tokenHash } from '../lib/crypto.js';
+import { checkCredentials } from '../lib/login-guard.js';
+import { authRateLimit } from './auth-routes.js';
 import { MCP_SCOPES } from '../lib/auth.js';
 import { err } from '../domain/errors.js';
 import { audit } from '../domain/proposal-service.js';
@@ -22,6 +24,46 @@ function s256(v: string) {
 
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
+/** Rozilik sahifasi boshqa saytga ramka ichida qo'yilmaydi (clickjacking). */
+const PAGE_HEADERS = {
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+};
+
+const FORM_TTL_MS = 10 * 60 * 1000;
+
+/** Forma maydonlari GET da tekshirilgan qiymatlarga bog'lanadi; POST da o'zgartirib bo'lmaydi. */
+function formSig(f: { client_id: string; redirect_uri: string; code_challenge: string; state: string; exp: string }) {
+  return createHmac('sha256', config.tokenPepper)
+    .update(['oauth-form', f.client_id, f.redirect_uri, f.code_challenge, f.state, f.exp].join('\n'))
+    .digest('base64url');
+}
+
+function sigValid(f: Parameters<typeof formSig>[0] & { sig: string }): boolean {
+  const a = Buffer.from(formSig(f)), b = Buffer.from(f.sig);
+  return a.length === b.length && timingSafeEqual(a, b) && Number(f.exp) > Date.now();
+}
+
+/**
+ * RFC 8252 / RFC 9700: https, loopback http yoki ilovaning o'z sxemasi.
+ * `javascript:`, `data:` va tashqi http manzillar qabul qilinmaydi.
+ */
+export function redirectUriAllowed(raw: string): boolean {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.hash) return false;
+  if (u.protocol === 'https:') return true;
+  if (u.protocol === 'http:') return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  return /^[a-z][a-z0-9+.-]*\.[a-z0-9+.-]+:$/.test(u.protocol);
+}
+
+function errorPage(reply: import('fastify').FastifyReply, status: number, msg: string) {
+  return reply.status(status).headers(PAGE_HEADERS).type('text/html; charset=utf-8')
+    .send(`<p style="font:16px system-ui">${esc(msg)}</p>`);
 }
 
 export async function oauthRoutes(app: FastifyInstance) {
@@ -46,11 +88,14 @@ export async function oauthRoutes(app: FastifyInstance) {
   }));
 
   /** Dinamik mijoz ro'yxati (RFC 7591 ning kerakli qismi). */
-  app.post('/oauth/register', async (req, reply) => {
+  app.post('/oauth/register', { config: authRateLimit() }, async (req, reply) => {
     const body = z.object({
       client_name: z.string().min(1).max(120).default('MCP client'),
       redirect_uris: z.array(z.url()).min(1).max(5),
     }).parse(req.body);
+    if (!body.redirect_uris.every(redirectUriAllowed)) {
+      return reply.status(400).send({ error: 'invalid_redirect_uri', error_description: 'https, loopback http yoki ilova sxemasi kerak' });
+    }
     const id = `cli_${randomBytes(12).toString('base64url')}`;
     await pool.query('insert into oauth_clients (id, name, redirect_uris, is_public) values ($1,$2,$3,true)',
       [id, body.client_name, body.redirect_uris]);
@@ -68,14 +113,19 @@ export async function oauthRoutes(app: FastifyInstance) {
     }).parse(req.query);
     const c = await pool.query('select id, name, redirect_uris from oauth_clients where id=$1', [q.client_id]);
     if (!c.rows[0]) throw err.invalid('Mijoz topilmadi');
-    if (!c.rows[0].redirect_uris.includes(q.redirect_uri)) throw err.invalid('redirect_uri ro‘yxatda yo‘q');
+    if (!c.rows[0].redirect_uris.includes(q.redirect_uri) || !redirectUriAllowed(q.redirect_uri)) {
+      throw err.invalid('redirect_uri ro‘yxatda yo‘q yoki ruxsat etilmagan');
+    }
     const requested = q.scope.split(/\s+/).filter((s) => (MCP_SCOPES as readonly string[]).includes(s));
 
+    const exp = String(Date.now() + FORM_TTL_MS);
+    const sig = formSig({ client_id: q.client_id, redirect_uri: q.redirect_uri, code_challenge: q.code_challenge, state: q.state ?? '', exp });
+    const host = new URL(q.redirect_uri);
     const rows = requested.map((s) => `
       <label class="scope"><input type="checkbox" name="scope" value="${esc(s)}" checked>
         <span><b>${esc(SCOPE_LABELS[s] ?? s)}</b><small>${esc(s)}</small></span></label>`).join('');
 
-    return reply.type('text/html; charset=utf-8').send(`<!doctype html><html lang="uz"><head>
+    return reply.headers(PAGE_HEADERS).type('text/html; charset=utf-8').send(`<!doctype html><html lang="uz"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stride — AI yordamchisini ulash</title>
 <style>
@@ -93,11 +143,14 @@ button.ghost{background:transparent;color:var(--muted);border:1px solid var(--mu
 </style></head><body><div class="card">
 <h1>${esc(c.rows[0].name)} ulanmoqchi</h1>
 <p>Quyidagi ruxsatlarni bering. Ulanishni keyin sozlamalardan bekor qilishingiz mumkin.</p>
+<p class="note">Ruxsatdan keyin qaytish manzili: <b>${esc(host.protocol === 'https:' || host.protocol === 'http:' ? host.host : host.protocol)}</b></p>
 <form method="post" action="/oauth/authorize/decision">
   <input type="hidden" name="client_id" value="${esc(q.client_id)}">
   <input type="hidden" name="redirect_uri" value="${esc(q.redirect_uri)}">
   <input type="hidden" name="state" value="${esc(q.state ?? '')}">
   <input type="hidden" name="code_challenge" value="${esc(q.code_challenge)}">
+  <input type="hidden" name="exp" value="${exp}">
+  <input type="hidden" name="sig" value="${sig}">
   <input type="email" name="email" placeholder="E-pochta" required autocomplete="username">
   <input type="password" name="password" placeholder="Parol" required autocomplete="current-password">
   ${rows}
@@ -108,13 +161,21 @@ button.ghost{background:transparent;color:var(--muted);border:1px solid var(--mu
 </div></body></html>`);
   });
 
-  app.post('/oauth/authorize/decision', async (req, reply) => {
-    const body = z.object({
-      client_id: z.string(), redirect_uri: z.url(), state: z.string().optional(),
-      code_challenge: z.string(), email: z.email(), password: z.string(),
+  app.post('/oauth/authorize/decision', { config: authRateLimit() }, async (req, reply) => {
+    const parsed = z.object({
+      client_id: z.string(), redirect_uri: z.url(), state: z.string().default(''),
+      code_challenge: z.string().min(20), exp: z.string(), sig: z.string(),
+      email: z.string().max(320).default(''), password: z.string().max(200).default(''),
       decision: z.enum(['allow', 'deny']),
       scope: z.union([z.string(), z.array(z.string())]).optional(),
-    }).parse(req.body);
+    }).safeParse(req.body);
+    if (!parsed.success) return errorPage(reply, 400, 'So‘rov noto‘g‘ri. Ulanishni boshidan boshlang.');
+    const body = parsed.data;
+
+    // Yo'naltirishdan OLDIN: forma imzosi va mijozning ro'yxatdagi manzili (open redirect).
+    if (!sigValid(body)) return errorPage(reply, 400, 'Sahifa eskirgan yoki o‘zgartirilgan. Ulanishni boshidan boshlang.');
+    const c = await pool.query('select redirect_uris from oauth_clients where id=$1', [body.client_id]);
+    if (!c.rows[0]?.redirect_uris.includes(body.redirect_uri) || !redirectUriAllowed(body.redirect_uri)) return errorPage(reply, 400, 'Mijoz yoki qaytish manzili ro‘yxatda yo‘q.');
 
     const redirect = new URL(body.redirect_uri);
     if (body.state) redirect.searchParams.set('state', body.state);
@@ -123,10 +184,11 @@ button.ghost{background:transparent;color:var(--muted);border:1px solid var(--mu
       return reply.redirect(redirect.toString(), 302);
     }
 
-    const u = await pool.query('select id, password_hash from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
-    if (!u.rows[0] || !(await verifyPassword(body.password, u.rows[0].password_hash))) {
-      return reply.status(401).type('text/html; charset=utf-8')
-        .send('<p style="font:16px system-ui">E-pochta yoki parol noto‘g‘ri. Orqaga qayting va qayta urinib ko‘ring.</p>');
+    const login = await checkCredentials(body.email, body.password);
+    if ('error' in login) {
+      return errorPage(reply, login.error === 'locked' ? 429 : 401, login.error === 'locked'
+        ? 'Juda ko‘p noto‘g‘ri urinish. Keyinroq qayta urinib ko‘ring.'
+        : 'E-pochta yoki parol noto‘g‘ri. Orqaga qayting va qayta urinib ko‘ring.');
     }
     const scopes = (Array.isArray(body.scope) ? body.scope : body.scope ? [body.scope] : [])
       .filter((s) => (MCP_SCOPES as readonly string[]).includes(s));
@@ -139,13 +201,13 @@ button.ghost{background:transparent;color:var(--muted);border:1px solid var(--mu
     await pool.query(
       `insert into oauth_codes (code_hash, client_id, user_id, scopes, redirect_uri, code_challenge, expires_at)
        values ($1,$2,$3,$4,$5,$6, now() + interval '5 minutes')`,
-      [tokenHash(code), body.client_id, u.rows[0].id, scopes, body.redirect_uri, body.code_challenge],
+      [tokenHash(code), body.client_id, login.userId, scopes, body.redirect_uri, body.code_challenge],
     );
     redirect.searchParams.set('code', code);
     return reply.redirect(redirect.toString(), 302);
   });
 
-  app.post('/oauth/token', async (req, reply) => {
+  app.post('/oauth/token', { config: authRateLimit() }, async (req, reply) => {
     const body = z.object({
       grant_type: z.literal('authorization_code'),
       code: z.string(), redirect_uri: z.url(), client_id: z.string(),

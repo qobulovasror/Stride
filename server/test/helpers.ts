@@ -76,3 +76,21 @@ export async function importSampleJson(u: TestUser, overrides: Record<string, un
   if (act.statusCode >= 400) throw new Error(`activate failed: ${act.body}`);
   return { importId, content, ...act.json() as { planId: string; planVersionId: string; goalId: string } };
 }
+
+/** Rozilik sahifasini ochib, forma imzosini (`exp`, `sig`) oladi — brauzer qiladigan ish. */
+export async function consentForm(base: string, clientId: string, challenge: string, scopes: string[],
+  opts: { state?: string; redirectUri?: string } = {}): Promise<URLSearchParams> {
+  const redirectUri = opts.redirectUri ?? 'http://127.0.0.1:9999/cb';
+  const qs = new URLSearchParams({
+    client_id: clientId, redirect_uri: redirectUri, code_challenge: challenge,
+    code_challenge_method: 'S256', scope: scopes.join(' '), ...(opts.state ? { state: opts.state } : {}),
+  });
+  const html = await (await fetch(`${base}/oauth/authorize?${qs}`)).text();
+  const hidden = (n: string) => new RegExp(`name="${n}" value="([^"]*)"`).exec(html)?.[1] ?? '';
+  const form = new URLSearchParams({
+    client_id: clientId, redirect_uri: redirectUri, state: opts.state ?? '',
+    code_challenge: challenge, exp: hidden('exp'), sig: hidden('sig'),
+  });
+  for (const s of scopes) form.append('scope', s);
+  return form;
+}

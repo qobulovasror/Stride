@@ -4,6 +4,9 @@ import { migrate } from './db/migrate.js';
 import { pool } from './db/pool.js';
 
 const app = await buildApp();
+if (config.env === 'production' && config.trustProxy === false) {
+  app.log.warn('TRUST_PROXY bo‘sh: proksi ortida bo‘lsa barcha mijozlar bitta IP limitini bo‘lishadi. README → Deploy.');
+}
 await migrate((m) => app.log.info(m));
 await app.listen({ port: config.port, host: config.host });
 app.log.info(`Stride server: ${config.publicUrl}`);

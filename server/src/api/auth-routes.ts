@@ -1,30 +1,41 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool, tx } from '../db/pool.js';
-import { hashPassword, newToken, tokenHash, verifyPassword } from '../lib/crypto.js';
-import { err } from '../domain/errors.js';
+import { hashPassword, newToken, tokenHash } from '../lib/crypto.js';
+import { checkCredentials, loginError } from '../lib/login-guard.js';
+import { isValidTimezone } from '../domain/dates.js';
+import { config } from '../lib/config.js';
+import { MOBILE_TOKEN_DAYS } from '../lib/auth.js';
+import { DomainError, err } from '../domain/errors.js';
 import { authHook, principal } from './util.js';
 import { audit } from '../domain/proposal-service.js';
 import { CONSENT_SCOPES, DEFAULT_CONSENTS } from '../ai/consent.js';
 
+const timezone = z.string().min(1).max(64).refine(isValidTimezone, 'Noma’lum vaqt mintaqasi');
+
+/** Kirish yo'llari uchun qattiqroq chegara (IP bo'yicha). */
+export const authRateLimit = () => ({ rateLimit: { max: config.authRateLimit, timeWindow: '1 minute' } });
+
+
 const credentials = z.object({
   email: z.email(),
   password: z.string().min(8).max(200),
-  timezone: z.string().min(1).max(64).default('Asia/Tashkent'),
+  timezone: timezone.default('Asia/Tashkent'),
   displayName: z.string().max(100).optional(),
 });
 
 async function issueMobileToken(userId: string) {
   const token = newToken('stm');
   await pool.query(
-    `insert into access_grants (user_id, kind, token_hash, scopes, label) values ($1,'mobile',$2,$3,$4)`,
-    [userId, tokenHash(token), ['plan:read', 'plan:write', 'progress:read', 'record:write'], 'Mobil ilova'],
+    `insert into access_grants (user_id, kind, token_hash, scopes, label, expires_at)
+     values ($1,'mobile',$2,$3,$4, now() + make_interval(days => $5))`,
+    [userId, tokenHash(token), ['plan:read', 'plan:write', 'progress:read', 'record:write'], 'Mobil ilova', MOBILE_TOKEN_DAYS],
   );
   return token;
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  app.post('/v1/auth/register', async (req, reply) => {
+  app.post('/v1/auth/register', { config: authRateLimit() }, async (req, reply) => {
     const body = credentials.parse(req.body);
     const exists = await pool.query('select 1 from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
     if (exists.rowCount) throw err.conflict('Bu e-pochta bilan hisob mavjud');
@@ -52,12 +63,11 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.status(201).send({ token: await issueMobileToken(userId), userId });
   });
 
-  app.post('/v1/auth/login', async (req) => {
+  app.post('/v1/auth/login', { config: authRateLimit() }, async (req) => {
     const body = credentials.pick({ email: true, password: true }).parse(req.body);
-    const r = await pool.query('select id, password_hash from users where lower(email)=lower($1) and deleted_at is null', [body.email]);
-    const u = r.rows[0];
-    if (!u || !(await verifyPassword(body.password, u.password_hash))) throw err.forbidden('E-pochta yoki parol noto‘g‘ri');
-    return { token: await issueMobileToken(u.id), userId: u.id };
+    const r = await checkCredentials(body.email, body.password);
+    if ('error' in r) throw loginError(r.error);
+    return { token: await issueMobileToken(r.userId), userId: r.userId };
   });
 
   app.register(async (scoped) => {
@@ -72,7 +82,7 @@ export async function authRoutes(app: FastifyInstance) {
 
     scoped.patch('/v1/me', async (req) => {
       const p = principal(req);
-      const body = z.object({ timezone: z.string().max(64).optional(), displayName: z.string().max(100).optional() }).parse(req.body);
+      const body = z.object({ timezone: timezone.optional(), displayName: z.string().max(100).optional() }).parse(req.body);
       await pool.query('update users set timezone=coalesce($2,timezone), display_name=coalesce($3,display_name) where id=$1',
         [p.userId, body.timezone ?? null, body.displayName ?? null]);
       return { ok: true };
@@ -81,6 +91,36 @@ export async function authRoutes(app: FastifyInstance) {
     scoped.post('/v1/auth/logout', async (req) => {
       const p = principal(req);
       await pool.query('update access_grants set revoked_at=now() where id=$1', [p.grantId]);
+      return { ok: true };
+    });
+
+    /** Boshqa barcha qurilmalardagi sessiyalarni yopadi; joriy sessiya qoladi. */
+    scoped.post('/v1/auth/logout-others', async (req) => {
+      const p = principal(req);
+      const r = await pool.query(
+        `update access_grants set revoked_at=now()
+          where user_id=$1 and kind='mobile' and id<>$2 and revoked_at is null`, [p.userId, p.grantId],
+      );
+      await audit(pool, p.userId, 'user', 'session.revoke_others', 'user', p.userId, { count: r.rowCount });
+      return { ok: true, revoked: r.rowCount };
+    });
+
+    scoped.post('/v1/auth/password', { config: authRateLimit() }, async (req) => {
+      const p = principal(req);
+      const body = z.object({ currentPassword: z.string().max(200), newPassword: z.string().min(8).max(200) }).parse(req.body);
+      const email = (await pool.query('select email from users where id=$1', [p.userId])).rows[0].email as string;
+      const r = await checkCredentials(email, body.currentPassword);
+      // 403 emas: mobil mijoz 401/403 ni sessiya tugagan deb tushunadi.
+      if ('error' in r) {
+        throw r.error === 'locked' ? loginError('locked') : new DomainError('invalid_credentials', 'Joriy parol noto‘g‘ri', 400);
+      }
+      await pool.query('update users set password_hash=$2 where id=$1', [p.userId, await hashPassword(body.newPassword)]);
+      // Parol almashsa, boshqa qurilmalar va ulangan AI yordamchilari tokenlari ham yopiladi.
+      await pool.query(
+        `update access_grants set revoked_at=now()
+          where user_id=$1 and id<>$2 and revoked_at is null`, [p.userId, p.grantId],
+      );
+      await audit(pool, p.userId, 'user', 'password.change', 'user', p.userId, {});
       return { ok: true };
     });
 
