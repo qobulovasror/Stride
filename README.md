@@ -1,210 +1,143 @@
 # Stride
 
-AI bilan tuzgan rejangizni tushunib bajarish, natijani ko'rish va keyingi bosqichni asosli tanlash uchun Android ilovasi.
+[![CI](https://github.com/qobulovasror/Stride/actions/workflows/ci.yml/badge.svg)](https://github.com/qobulovasror/Stride/actions/workflows/ci.yml)
+![Flutter](https://img.shields.io/badge/Flutter-3.41-02569B)
+![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933)
 
-Yadro sikl: **maqsad → uzoq muddatli reja va bosqichlar → bugungi amal → qanday/nega/manba → haqiqiy natija → tahlil → AI taklifi → foydalanuvchi tasdig'i → yangi reja versiyasi.**
+**English** · [O'zbekcha](README.uz.md)
 
-> Holat: **review uchun ichki versiya.** Production-ready emas. Cheklovlar va tekshirilmagan holatlar `docs/review-handoff.md` da.
+A goal planner for Android that turns a long-term plan into today's next action. AI can suggest changes to the plan, but nothing changes until you accept it.
 
-## Tarkib
+<p>
+  <img src="docs/screenshots/05-today.png" width="200" alt="Today: the next action with its time and a start button">
+  <img src="docs/screenshots/03-import-review.png" width="200" alt="Reviewing actions extracted from an imported plan">
+  <img src="docs/screenshots/08-session.png" width="200" alt="Recording a session: difficulty, note, done or partly done">
+  <img src="docs/screenshots/10-results.png" width="200" alt="Results: coverage, statuses and weekly bars">
+</p>
 
-| Papka | Nima |
-|---|---|
-| `server/` | TypeScript backend: REST API, MCP serveri, AI adapteri, domen qoidalari |
-| `mobile/` | Flutter ilovasi (Android birinchi), lokal SQLite |
-| `docs/` | Arxitektura, talablar matritsasi, review topshirig'i |
-| `samples/` | Litsenziyasi aniq namuna import fayllari (CC0-1.0, sun'iy ma'lumot) |
+The app's interface is in Uzbek.
 
-## 1. Talablar
+> **Status:** internal version for review, not production-ready. The AI flows are tested with a mock provider, not yet end to end with a real one. See the [review notes](docs/review-handoff.md).
 
-| Vosita | Sinovda ishlatilgan versiya |
-|---|---|
-| Node.js | 24.14.1 |
-| npm | 11.17.0 |
-| Docker (PostgreSQL uchun) | 29.6.1 |
-| PostgreSQL | 18 (`postgres:18-alpine` konteyneri) |
-| Flutter | 3.41.9 (stable) |
-| Dart | 3.11.5 |
-| JDK | 17 |
-| Android SDK | compileSdk 36, minSdk 26 |
+## Features
 
-## 2. Ma'lumotlar bazasi
+- **Import a plan** from text, Markdown or JSON. Each action keeps the source passage it came from, and text that is not a task is kept as a knowledge card.
+- **How, why and source** for each action, one tap away.
+- **Honest records.** Planned and actual amounts are stored separately, and a session can be done, partly done or skipped.
+- **Offline first.** Records are saved on the phone and sent when the network returns, without duplicates.
+- **Versioned plans.** Every change creates a new version, and past records stay tied to the plan of their time.
+- **Reminders** with quiet hours, snooze and a configurable lead time.
+- **Works without AI.** Planning, sessions and statistics need no AI key.
+- **Private by default.** Health and spiritual data are not shared with AI until you allow it. You can export or delete everything.
 
-Lokal Postgres portni band qilmasligi uchun alohida konteyner ishlatiladi (port **55432**):
+## Architecture
 
-```bash
-docker run -d --name stride-postgres \
-  -e POSTGRES_PASSWORD=stride -e POSTGRES_USER=stride -e POSTGRES_DB=stride \
-  -p 55432:5432 postgres:18-alpine
-
-# Testlar uchun alohida baza
-docker exec stride-postgres psql -U stride -d postgres -c 'create database stride_test'
+```mermaid
+flowchart LR
+    M["Android app<br/>Flutter, SQLite"] -- REST --> API
+    X[External AI assistant] -- MCP --> MCP
+    subgraph Server["TypeScript server"]
+        API["REST API"] --> D
+        MCP["MCP server, OAuth 2.1"] --> D
+        AI["Built-in AI chat and import"] --> D
+        D["Domain rules<br/>proposals, versions, statistics"]
+    end
+    D --> PG[(PostgreSQL)]
+    AI -.-> L["Anthropic or mock"]
 ```
 
-Sizda allaqachon boshqa Postgres bo'lsa, `server/.env` dagi `DATABASE_URL` ni o'zgartiring.
+The app, the built-in AI and external assistants all change a plan the same way: they create a **proposal**, the server checks it against the current version, and accepting it writes a new version. Statistics are calculated by code, never by the model.
 
-## 3. Backend
+| Part | Stack |
+|---|---|
+| Mobile | Flutter, SQLite, Android Keystore |
+| Server | TypeScript, Fastify, Zod, PostgreSQL 18 |
+| AI | Anthropic SDK, Model Context Protocol |
+
+## Quick start
+
+You need Node.js 22 or newer, Docker and Flutter 3.41 with the Android SDK.
+
+**1. Database**
+
+```bash
+git clone https://github.com/qobulovasror/Stride.git
+cd Stride
+docker run -d --name stride-postgres \
+  -e POSTGRES_USER=stride -e POSTGRES_PASSWORD=stride -e POSTGRES_DB=stride \
+  -p 55432:5432 postgres:18-alpine
+```
+
+**2. Server**
 
 ```bash
 cd server
-cp .env.example .env          # kalitlarsiz namuna; DATABASE_URL ni tekshiring
+cp .env.example .env
 npm install
-npm run migrate               # SQL migratsiyalarni qo'llaydi
-npm start                     # http://localhost:8787
+npm run migrate
+npm start            # http://localhost:8787
 ```
 
-Tekshirish:
-
-```bash
-curl -s localhost:8787/health
-# {"ok":true,"ai":{"available":true}}
-```
-
-### AI provayderi
-
-Real provayderni yoqish (`.env.example` dagi standart):
-
-```bash
-# server/.env
-AI_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-...        # faqat serverda; git ga tushmaydi
-AI_MODEL=claude-sonnet-5            # model konfiguratsiyadan olinadi, kodda qotirilmagan
-DEMO_MODE=false
-```
-
-Kalit bo'lmasa AI yo'llari `503 ai_unavailable` qaytaradi — **ilovaning qolgan qismi
-(reja, sessiya, qayd, statistika) odatdagidek ishlaydi.**
-
-Kalitsiz sinab ko'rish uchun demo rejimi:
-
-```bash
-AI_PROVIDER=mock
-DEMO_MODE=true
-```
-
-`mock` — tarmoqqa chiqmaydigan, qoidaga asoslangan o'rinbosar. **U faqat `DEMO_MODE=true`
-yoki `NODE_ENV=test` bilan ishlaydi**, va uning javoblari AI sifatining dalili emas.
-
-Holatni ko'rish: `curl -s localhost:8787/health` yoki ilovada AI → holat qatori.
-
-### Deploy: xavfsizlik sozlamalari
-
-| O'zgaruvchi | Nima uchun |
-|---|---|
-| `NODE_ENV=production` | `TOKEN_PEPPER` berilmasa server ishga tushmaydi |
-| `TOKEN_PEPPER` | Tokenlar HMAC kaliti; uzun tasodifiy qiymat |
-| `TRUST_PROXY` | Teskari proksi (nginx, LB) ortida `true` yoki proksi IP/CIDR ro'yxati. Bo'sh qolsa barcha mijozlar proksi IP sini bo'lishadi va kirish limiti umumiy bo'lib qoladi |
-| `CORS_ORIGINS` | Faqat brauzer mijozi bo'lsa; mobil ilova uchun bo'sh |
-| `AUTH_RATE_LIMIT` | Kirish/ro'yxat/OAuth yo'llari uchun IP bo'yicha daqiqalik chegara (standart 10) |
-| `PUBLIC_URL` | `https://...` bo'lsa HSTS sarlavhasi qo'shiladi |
-| `SMTP_URL`, `MAIL_FROM` | Parolni tiklash kodi uchun (masalan `smtps://user:pass@smtp.example.uz:465`) |
-
-Hisob 10 ta ketma-ket xato paroldan keyin 15 daqiqaga qulflanadi. Mobil sessiya 60 kun
-ishlatilmasa tugaydi; parol almashtirilsa boshqa barcha sessiyalar va AI ulanishlari yopiladi.
-
-Provayder almashtiriladigan: `server/src/ai/provider.ts` interfeysini bajaruvchi yangi klass qo'shib,
-`server/src/ai/index.ts` da ro'yxatga oling.
-
-### Namuna ma'lumot
-
-```bash
-cd server && DEMO_MODE=true npm run seed:demo
-# demo@stride.local / demo-parol-12345 — 5 amalli namuna reja
-```
-
-Namuna faqat `DEMO_MODE=true` bilan yaratiladi va alohida hisobda turadi, shuning uchun
-haqiqiy qaydlaringiz bilan aralashmaydi.
-Kirgandan keyin ilova maxfiylik siyosatiga rozilik so'raydi (namuna hisob uchun ham rozilik
-oldindan belgilanmaydi — GDPR 9-modda). Rozilik bo'lmasa server qayd yozishni rad etadi.
-
-## 4. Mobil ilova
+**3. App**, in a second terminal
 
 ```bash
 cd mobile
 flutter pub get
-flutter run                                   # ulangan qurilma yoki emulatorda
-# yoki server manzilini kompilyatsiya vaqtida berish:
-flutter run --dart-define=STRIDE_API=http://192.168.1.10:8787
+flutter run --dart-define=STRIDE_API=http://10.0.2.2:8787
 ```
 
-Server manzili ilova ichida ham o'zgartiriladi: **Bugun → profil belgisi → Server manzili**.
+`10.0.2.2` is the computer as seen from the Android emulator. On a real phone, use the computer's local IP address.
 
-- Android emulatori uchun: `http://10.0.2.2:8787`
-- Haqiqiy telefon uchun: kompyuteringizning LAN IP manzili, masalan `http://192.168.1.10:8787`
+### Turning on AI
 
-### Android build
+Set these in `server/.env`:
+
+| Mode | Settings |
+|---|---|
+| Real provider | `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `AI_MODEL` |
+| Offline demo | `AI_PROVIDER=mock`, `DEMO_MODE=true` |
+
+In demo mode, `npm run seed:demo` creates a sample account and plan. The mock provider follows fixed rules, so its answers say nothing about real AI quality.
+
+## Connecting an AI assistant
+
+The server speaks MCP over Streamable HTTP at `/mcp`. Clients register and sign in with OAuth 2.1 and PKCE, and you can revoke access in the app.
+
+| Tool | Purpose |
+|---|---|
+| `get_plan` | Read the current plan |
+| `get_progress_summary` | Read calculated progress |
+| `get_action_sources` | See where an action came from |
+| `propose_plan_import` | Propose a new plan |
+| `propose_plan_patch` | Propose changes to the plan |
+
+The assistant can only propose. You accept or reject in the app.
+
+## Tests
 
 ```bash
-cd mobile
-flutter build apk --debug      # build/app/outputs/flutter-apk/app-debug.apk
+docker exec stride-postgres createdb -U stride stride_test   # once
 
-# Release: faqat https server, kod obfuskatsiyasi, imzo kaliti android/key.properties da
-flutter build apk --release \
-  --dart-define=STRIDE_API=https://stride.example.uz \
-  --obfuscate --split-debug-info=build/symbols
+cd server && npm run typecheck && npm test   # 226 tests
+cd mobile && flutter analyze && flutter test # 92 tests
 ```
 
-`android/key.properties` (git ga tushmaydi):
+CI runs both on every push.
 
-```properties
-storeFile=/abs/path/stride-release.jks
-storePassword=...
-keyAlias=stride
-keyPassword=...
+## Project structure
+
+```
+server/src/
+├── domain/   plan rules, proposals, scheduling, statistics
+├── api/      REST and OAuth routes
+├── mcp/      MCP server
+├── ai/       provider interface, chat, import
+└── db/       repositories and migrations runner
+mobile/lib/   Flutter app
+samples/      sample plans (CC0)
+docs/         architecture, decisions, screenshots
 ```
 
-Fayl bo'lmasa release build imzolanmaydi (debug kalit bilan tasodifan imzolanmasin).
+## Documentation
 
-Xavfsizlik: sessiya tokeni Android Keystore bilan shifrlangan xotirada (`flutter_secure_storage`);
-ilova ma'lumoti Google zaxirasiga tushmaydi (`allowBackup=false`); release build'da server manzili
-faqat `https`. Debug build'da emulator va lokal tarmoq uchun `http` ham ishlaydi.
-
-## 5. Testlar
-
-```bash
-# Server: unit + integratsiya (Postgres kerak)
-cd server
-npm run typecheck
-npm test                       # 217 test
-npm run test:unit              # faqat domen qoidalari
-npm run test:integration       # DB/API/sync/MCP
-
-# Mobil
-cd ../mobile
-flutter analyze
-flutter test                   # 77 test (xavfsizlik, offline, kontrast, UI oqimlari)
-```
-
-Testlar `stride_test` bazasidan foydalanadi va har yurishda uni tozalaydi.
-
-## 6. Tashqi AI yordamchisini ulash (MCP)
-
-Server haqiqiy MCP protokolini (Streamable HTTP) `POST /mcp` da beradi. Ulanish OAuth 2.1 + PKCE orqali:
-
-1. Mijoz `GET /.well-known/oauth-protected-resource` va `/.well-known/oauth-authorization-server` ni o'qiydi.
-2. `POST /oauth/register` — dinamik mijoz ro'yxati.
-3. `GET /oauth/authorize` — brauzerda rozilik sahifasi (kirish + ruxsatlar).
-4. `POST /oauth/token` — `code_verifier` bilan token. Access token 1 soat, refresh token 90 kun;
-   `grant_type=refresh_token` har safar yangi juftlik beradi, eski refresh token qayta kelsa ulanish yopiladi.
-   Ixtiyoriy `resource` (RFC 8707) faqat `<PUBLIC_URL>/mcp` bo'lishi mumkin.
-5. `POST /mcp` — `Authorization: Bearer <token>`. Brauzerdan kelgan so'rovning `Origin` i
-   `PUBLIC_URL` yoki `CORS_ORIGINS` da bo'lishi shart.
-
-MCP vositalari ham **Sozlamalar → Ma'lumot ulashish** ruxsatlariga bo'ysunadi: sog'liq (mashq, uyqu,
-ovqat) va ma'naviy sohalar yoqilmaguncha tashqi AI ularni ko'rmaydi (`withheld` maydoni buni bildiradi).
-
-Vositalar: `get_plan`, `get_progress_summary`, `get_action_sources`, `propose_plan_import`, `propose_plan_patch`.
-
-Ulanishni bekor qilish: ilovada **Sozlamalar → AI yordamchisini ulash → Ulanishni bekor qilish**.
-
-## 7. Namuna ma'lumot
-
-`samples/namuna-reja.json` va `samples/namuna-reja.md` — CC0-1.0, sun'iy ma'lumot, maxfiy hech narsa yo'q.
-Ilovada: **Reja → Reja kiritish** → faylni joylashtiring → tekshiring → faollashtiring.
-
-## 8. Maxfiylik
-
-- AI provayder kalitlari faqat serverda; `.env.example` da namuna qiymatlar.
-- AIga faqat foydalanuvchi ruxsat bergan faktlar yuboriladi (`Sozlamalar → Ma'lumot ulashish`).
-- Eksport (`/v1/me/export`) shaxsiy ma'lumotni o'z ichiga oladi va buni ochiq ko'rsatadi.
-- Diagnostika loglarida so'rov tanasi va maxfiy maydonlar yozilmaydi.
+In Uzbek: [architecture](docs/architecture.md), [operations](docs/operations.md), [platform decisions](docs/platform-decisions.md), [backlog](docs/backlog.md), [privacy policy](docs/privacy-policy.md). Production settings and release builds are described in the [Uzbek README](README.uz.md).
