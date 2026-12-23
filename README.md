@@ -141,3 +141,7 @@ docs/         architecture, decisions, screenshots
 ## Documentation
 
 In Uzbek: [architecture](docs/architecture.md), [operations](docs/operations.md), [platform decisions](docs/platform-decisions.md), [backlog](docs/backlog.md), [privacy policy](docs/privacy-policy.md). Production settings and release builds are described in the [Uzbek README](README.uz.md).
+
+## License
+
+[MIT](LICENSE). The sample plans in `samples/` are CC0.

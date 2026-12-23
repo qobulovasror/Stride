@@ -210,3 +210,7 @@ Ilovada: **Reja → Reja kiritish** → faylni joylashtiring → tekshiring → 
 - AIga faqat foydalanuvchi ruxsat bergan faktlar yuboriladi (`Sozlamalar → Ma'lumot ulashish`).
 - Eksport (`/v1/me/export`) shaxsiy ma'lumotni o'z ichiga oladi va buni ochiq ko'rsatadi.
 - Diagnostika loglarida so'rov tanasi va maxfiy maydonlar yozilmaydi.
+
+## Litsenziya
+
+[MIT](LICENSE). `samples/` ichidagi namunalar CC0.
