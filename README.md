@@ -9,10 +9,10 @@
 A goal planner for Android that turns a long-term plan into today's next action. AI can suggest changes to the plan, but nothing changes until you accept it.
 
 <p>
-  <img src="docs/screenshots/05-today.png" width="200" alt="Today: the next action with its time and a start button">
-  <img src="docs/screenshots/03-import-review.png" width="200" alt="Reviewing actions extracted from an imported plan">
-  <img src="docs/screenshots/08-session.png" width="200" alt="Recording a session: difficulty, note, done or partly done">
-  <img src="docs/screenshots/10-results.png" width="200" alt="Results: coverage, statuses and weekly bars">
+  <img src="docs/screenshots/05-today.png" width="24%" alt="Today: the next action with its time and a start button">
+  <img src="docs/screenshots/03-import-review.png" width="24%" alt="Reviewing actions extracted from an imported plan">
+  <img src="docs/screenshots/08-session.png" width="24%" alt="Recording a session: difficulty, note, done or partly done">
+  <img src="docs/screenshots/10-results.png" width="24%" alt="Results: coverage, statuses and weekly bars">
 </p>
 
 The app's interface is in Uzbek.
@@ -119,7 +119,7 @@ The assistant can only propose. You accept or reject in the app.
 docker exec stride-postgres createdb -U stride stride_test   # once
 
 cd server && npm run typecheck && npm test   # 226 tests
-cd mobile && flutter analyze && flutter test # 92 tests
+cd ../mobile && flutter analyze && flutter test # 92 tests
 ```
 
 CI runs both on every push.
